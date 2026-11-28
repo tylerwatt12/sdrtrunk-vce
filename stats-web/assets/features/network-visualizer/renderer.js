@@ -1,5 +1,6 @@
 'use strict';
 
+import { applyAliasColor } from '../../core/alias-colors.js?v=1';
 import { resolveP25NodeAttention, resolveP25LabelTier, isP25LinkDimmed } from './emphasis.js?v=1';
 
 const VENDOR_ASSET = '../../vendor/network-visualizer-vendor.js?v=4';
@@ -422,7 +423,7 @@ async function createP25Renderer(options = {}) {
       const trip = affiliationMoves.get(id);
       const position = trip ? !startedMoves.has(id) && previous ?
         { x: previous.x, y: previous.y, z: previous.z } : trip.from : target;
-      return Object.assign(previous || {}, { active: false, signalAction: '', groupKey: '', affiliationGroupKey: '' },
+      return Object.assign(previous || {}, { active: false, signalAction: '', groupKey: '', affiliationGroupKey: '', aliasColor: null },
         incoming, position, { id,
         fx: position.x, fy: position.y, fz: position.z });
     });
@@ -793,7 +794,13 @@ async function createP25Renderer(options = {}) {
       label.dataset.labelRevision = String(labelRevision);
     }
     const text = String(node.label || node.id);
-    const content = label.querySelector('[data-direct-listen-text]') || label;
+    let content = label.querySelector('[data-direct-listen-text], [data-alias-label-text]');
+    if (!content) {
+      content = element(documentValue, 'span', '');
+      content.dataset.aliasLabelText = '';
+      label.replaceChildren(content);
+    }
+    applyAliasColor(content, node.type === 'system' ? null : node.aliasColor);
     if (content.textContent !== text) {
       content.textContent = text;
       if (label.hasAttribute('data-direct-listen-target-key')) {

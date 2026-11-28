@@ -13,6 +13,21 @@ const voice = (overrides = {}) => ({ protocol: 'P25', serving_system_key: 'syste
 const table = rows => [{ table_id: 'site', channel_running: true, configuration_id: 'site', rows }];
 async function main() {
   const history = await import(pathToFileURL(path.join(feature, 'history.js')).href);
+  const colored = history.createP25HistoryState();
+  const coloredCall = voice({ source_aliases: [{ name: 'Engine 10', color: -65536 }],
+    target_aliases: [{ name: 'Dispatch', color: -16776961 }] });
+  history.applyP25LiveTables(colored, table([coloredCall]));
+  assert.equal(colored.radios.get('system:v1-r-10').aliasColor, -65536);
+  assert.equal(colored.groups.get('system:v1-g-20').aliasColor, -16776961);
+  assert.equal(history.applyP25LiveTables(colored, table([{ ...coloredCall,
+    source_aliases: [{ name: 'Engine 10', color: -16776961 }] }])).changed, true,
+    'A color-only update repaints the graph without changing activity.');
+  history.applyP25LiveTables(colored, table([{ ...coloredCall, source_aliases: [] }]));
+  assert.equal(colored.radios.get('system:v1-r-10').aliasColor, null);
+  history.applyP25LiveTables(colored, table([{ ...coloredCall, target_aliases: [
+    { name: 'Dispatch', color: -65536 }, { name: 'Dispatch', color: -16776961 }] }]));
+  assert.equal(colored.groups.get('system:v1-g-20').aliasColor, null,
+    'Conflicting matching colors do not invent a graph-label winner.');
   const state = history.createP25HistoryState(), now = Date.now();
   history.applyP25LiveTables(state, table([voice()]), { atMs: now, initial: true, highlightCategories: new Set() });
   const graph = () => history.buildP25Graph(state, 'system', now, '', { highlightCategories: new Set() });

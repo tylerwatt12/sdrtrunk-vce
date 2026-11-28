@@ -43,7 +43,7 @@ import {
 import { radioReferenceLocalityCache } from './features/radioreference-locality-cache.js?v=1';
 import { openRadioReferenceConnect, radioReferencePremiumSignup } from './features/radioreference-connect.js?v=3';
 import { createActivityCallPlayback } from './features/activity-call-playback.js?v=2';
-import { createRecordingsFeature } from './features/recordings.js?v=83';
+import { createRecordingsFeature } from './features/recordings.js?v=84';
 import { spectrumSearchIdentityFacts, spectrumSearchMapDraft, spectrumSearchProtocolLabel } from './features/spectrum-search-data.js?v=1';
 import { createDiscoveryRadioReferenceContext, createDiscoveryRadioReferenceWait, discoveryRadioReferencePending, discoverySnapshotIsCurrent, discoveryCleanupAlreadyClosed, createDiscoveryCompletion, createDiscoveryAliasListChoice, discoveryAliasImportMatch, discoveryAliasImportTargets, discoveryRadioReferenceResult, discoveryRadioReferenceSystemUrl, ALIAS_LIST_NAME_MAX_LENGTH, discoveryAliasListName, discoveryAliasImportResults, discoveryAliasImportForSelection, importDiscoveryAliases } from './features/discovery-radioreference.js?v=19';
 import { requestChannelAction, requestChannelAdminMutation } from './core/channel-actions.js?v=2';
@@ -52,7 +52,7 @@ import { createSpectrumDisplayPreferences } from './core/spectrum-display-prefer
 import { createSpectrumAutoRange, spectrumTraceValue } from './features/spectrum-auto-range.js?v=4';
 import { createChannelSignalAutoRange } from './features/channel-signal-auto-range.js?v=2';
 import { smoothSpectrumValues } from './features/spectrum-smoothing.js?v=1';
-import { createAudioDock } from './core/audio-dock.js?v=53';
+import { createAudioDock } from './core/audio-dock.js?v=54';
 import { createAudioCommand, createAudioTransport, createAudioTiming, createAudioVolume, audioPlaybackAction } from './core/audio-controls.js?v=2';
 import { formatPagingToneSummary } from './core/call-audio-details.js?v=7';
 import { createRemoteSupportWorkspace, remoteSupportDescription } from './features/remote-support.js?v=6';
@@ -2093,7 +2093,8 @@ function retainedStatisticsItem(row) {
     (kind === 'frequency' && String(row.channel_kind).toUpperCase() === 'TRUNKED' ? 'frequencies' : '');
   const target = entityReferenceAllowed(row.entity_ref) ?
     entityTarget(row.entity_ref, channelTab ? { channel: channelTab } : {}) : '';
-  return identitySummaryValue(primary, [...new Set(details)].filter((part) => part !== primary)
+  return identitySummaryValue(alias && Number.isInteger(row.alias_color) ?
+    coloredAliasName(primary, row.alias_color) : primary, [...new Set(details)].filter((part) => part !== primary)
     .join(' · '), target);
 }
 
@@ -2215,7 +2216,8 @@ function groupIdentityAliasLink(row, id, prefix = 'alias_', reference = row?.ent
   id = groupIdentityDisplayId(row, id);
   if (id === null || id === undefined) return '';
   const name = row[`${prefix}name`];
-  return name ? groupIdentityLink(row, id, name, reference) : '';
+  return name ? groupIdentityLink(row, id, Number.isInteger(row[`${prefix}color`]) ?
+    coloredAliasName(name, row[`${prefix}color`]) : name, reference) : '';
 }
 
 // Tables share name selection, exact identifiers and typed navigation. Explicit
@@ -2246,7 +2248,12 @@ function tableIdentityParts(row, kind, options) {
 
 function tableIdentityValue(row, kind, options) {
   const parts = tableIdentityParts(row, kind, options);
-  return identitySummaryValue(parts.primary, parts.secondary, parts.target);
+  const alias = String((Object.hasOwn(options || {}, 'alias') ? options.alias : aliasLabel(row)) ?? '').trim();
+  const color = Object.hasOwn(options || {}, 'color') ? options.color : options?.prefix ?
+    row?.[`${options.prefix}_alias_color`] : Object.hasOwn(options || {}, 'alias') ? null : row?.alias_color;
+  const primary = alias && parts.primary.includes(alias) && Number.isInteger(color) ?
+    coloredAliasName(parts.primary, color) : parts.primary;
+  return identitySummaryValue(primary, parts.secondary, parts.target);
 }
 
 function radioIdentityValue(row, options) {
@@ -4187,7 +4194,8 @@ function aliasDetailLink(row) {
   const id = Number(row.alias_id);
   const label = String(row.name || '').trim() || `Alias ${identifierNumber(id)}`;
   if (!Number.isInteger(id) || id <= 0) return label;
-  const link = anchor(label, aliasEditorRowHref(row), 'alias-detail-link');
+  const link = anchor(Number.isInteger(row.color) ? coloredAliasName(label, row.color) : label,
+    aliasEditorRowHref(row), 'alias-detail-link');
   link.dataset.aliasId = String(id);
   if (route.get('view') === 'aliases' && aliasEditorContext?.admin && aliasEditorContext?.page) {
     link.addEventListener('click', (event) => {
@@ -8520,9 +8528,9 @@ async function prepareWorkspaceGuideSample(view, section, context) {
     const mapTour = view === 'map';
     const visualizerTour = view === 'network-visualizer';
     const [feature, presentation] = await Promise.all(mapTour ? [
-      import('./features/listen-map.js?v=17'), import('./guides/map-presentation.js?v=1')
+      import('./features/listen-map.js?v=18'), import('./guides/map-presentation.js?v=1')
     ] : visualizerTour ? [
-      import('./features/network-visualizer/index.js?v=74'), import('./guides/network-visualizer-presentation.js?v=2')
+      import('./features/network-visualizer/index.js?v=75'), import('./guides/network-visualizer-presentation.js?v=2')
     ] : topics ? [
       import('./features/alerts.js?v=25'), import('./guides/topics-presentation.js?v=1')
     ] : scanner ? [
@@ -12947,7 +12955,9 @@ function scanListCoverageTree(coverage) {
       const values = node('ul');
       rows.forEach((alias) => {
         const item = node('li');
-        item.append(node('strong', '', alias.name || 'Unnamed alias'));
+        const name = node('strong');
+        name.append(coloredAliasName(alias.name, alias.color) || 'Unnamed alias');
+        item.append(name);
         if (alias.matcher) item.append(node('span', 'ui-muted', alias.matcher));
         values.append(item);
       });
@@ -13158,7 +13168,7 @@ function renderScanner(options = {}) {
     state.directListen.targets.length > 0;
   const queuedTarget = (call, emptyLabel) => {
     if (!call) return emptyLabel;
-    const label = player.targetLabel(call);
+    const label = coloredAliasName(player.targetLabel(call), callAliasColor(call, 'target'));
     const analog = isAnalogChannel(call);
     const reference = analog ? call.entity_ref : call.target_entity_ref;
     const target = !guideMode && entityReferenceAllowed(reference) ?
@@ -13177,8 +13187,14 @@ function renderScanner(options = {}) {
     upNextKey = key;
     const next = calls[0];
     upNextPreviewTitle.replaceChildren(queuedTarget(next, 'Waiting for calls'));
-    upNextPreviewDetail.textContent = next ? [scannerSourceAlias(next) || radioIdentifierText(next, next.source_id, 'source'),
-      scannerDuration(next.duration_ms)].filter(Boolean).join(' · ') : '—';
+    const sourceLabel = call => {
+      const alias = scannerSourceAlias(call);
+      const label = alias ? coloredAliasName(alias, callAliasColor(call, 'source')) :
+        radioIdentifierText(call, call.source_id, 'source');
+      const duration = scannerDuration(call.duration_ms);
+      return fragment(label, label && duration ? ' · ' : '', duration || '');
+    };
+    upNextPreviewDetail.replaceChildren(next ? sourceLabel(next) : '—');
     const scrollTop = upNextList.scrollTop;
     upNextList.replaceChildren();
     for (let index = 0; index < Math.max(3, calls.length); index++) {
@@ -13190,9 +13206,9 @@ function renderScanner(options = {}) {
       const copy = node('div', 'ui-heading-group');
       const title = node('strong');
       title.append(queuedTarget(call, index ? '—' : 'Waiting for calls'));
-      copy.append(title,
-        node('span', 'ui-label ui-muted', call ? [scannerSourceAlias(call) || radioIdentifierText(call, call.source_id, 'source'),
-          scannerDuration(call.duration_ms)].filter(Boolean).join(' · ') : '—'));
+      const subtitle = node('span', 'ui-label ui-muted');
+      subtitle.append(call ? sourceLabel(call) : '—');
+      copy.append(title, subtitle);
       if (call) item.dataset.uiHint = player.callDetails(call);
       item.append(order, copy);
       upNextList.append(item);
@@ -21391,7 +21407,7 @@ function p25VisualizerDependencies(renderContext, overrides = {}) {
     renderTalkgroup: (group, system) => {
       const reference = groupReference(group, system);
       return tableIdentityValue({ protocol: 'P25', radio_system_key: system.key,
-        native_id: group.nativeId, identity_key: group.identityKey, alias_name: group.label,
+        native_id: group.nativeId, identity_key: group.identityKey, alias_name: group.label, alias_color: group.aliasColor,
         group_identity_kind: reference.kind, entity_ref: reference }, 'group',
       overrides.guideMode ? { target: '' } : undefined);
     },
@@ -21425,7 +21441,7 @@ function p25VisualizerDependencies(renderContext, overrides = {}) {
 
 async function renderP25Visualizer() {
   const renderContext = captureRenderContext();
-  p25VisualizerModulePromise ||= import('./features/network-visualizer/index.js?v=74');
+  p25VisualizerModulePromise ||= import('./features/network-visualizer/index.js?v=75');
   // The live scene does not wait for an optional label catalog or historical data.
   void loadActivityMessageTypes();
   const visualizerModule = await p25VisualizerModulePromise;
@@ -23252,7 +23268,7 @@ async function renderRadio() {
       pageParameters({ radio_identity_key: identityKey }));
     const columns = [
       { id: 'group-identity-id', label: 'Group', render: (row) => groupIdentityValue(row, {
-        id: row.group_native_id, alias: row.group_identity_alias_name,
+        id: row.group_native_id, alias: row.group_identity_alias_name, color: row.group_identity_alias_color,
         reference: row.group_identity_entity_ref, prefix: 'group'
       }), className: 'alias-cell', sort: 'group_identity', sortValue: (row) => groupIdentitySortValue(row, {
         id: row.group_native_id, alias: row.group_identity_alias_name, prefix: 'group'
@@ -23837,7 +23853,7 @@ async function renderTrunkedChannel(channel, configurationId, renderContext) {
       const groups = data.groups || [];
       const columns = [
         { id: 'patch-id', label: 'Local Patch', fullLabel: 'Local Patch Talkgroup',
-          render: (row) => groupIdentityValue(row, { id: row.local_patch_group_id, alias: row.patch_alias_name }),
+          render: (row) => groupIdentityValue(row, { id: row.local_patch_group_id, alias: row.patch_alias_name, color: row.patch_alias_color }),
           className: 'alias-cell', sortValue: (row) => groupIdentitySortValue(row, {
             id: row.local_patch_group_id, alias: row.patch_alias_name
           }) },
@@ -24046,7 +24062,10 @@ function activityPartyValue(row, kind) {
   const identityKind = kind === 'source' ? 'radio' : activityTargetKind(row);
   const name = activityPartyName(row, kind) ||
     (identifier && value != null && value !== '' ? specialIdentifierLabel(row, value, identityKind, kind) : '');
-  const summary = identitySummaryValue(name || identifier, name && name !== identifier ? identifier : '');
+  const configured = row[`${kind}_alias_name`];
+  const color = configured && name.includes(configured) ? row[`${kind}_alias_color`] : null;
+  const primary = Number.isInteger(color) ? coloredAliasName(name, color) : name;
+  const summary = identitySummaryValue(primary || identifier, name && name !== identifier ? identifier : '');
   return kind === 'target' ? withDirectListenAction(summary, row, row.target_entity_ref || row.entity_ref,
     { label: name || identifier }) : summary;
 }
@@ -25662,7 +25681,7 @@ async function renderActivity(scopeParameters, title = 'Activity') {
     const columns = activityColumnsForContext({ ...activityContext, callPlayback }, filters);
     for (const column of columns) if (column.id === 'source' || column.id === 'target') {
       const kind = column.id;
-      column.reconcileKey = row => JSON.stringify([activityPartyName(row, kind),
+      column.reconcileKey = row => JSON.stringify([activityPartyName(row, kind), row[`${kind}_alias_color`],
         activityPartyIdentifier(row, kind), activityCellFilterPatch(activityContext, row, kind),
         kind === 'target' ? directListenEntryTarget(row, row.target_entity_ref || row.entity_ref) : null,
         systemLabels.systemLabel(row), systemLabels.systemIdentity(row), row.channel_name, row.name,
@@ -28477,7 +28496,8 @@ function aliasCoverageTime(value, emptyLabel = 'Never heard') {
 function aliasCoverageAliasCell(row) {
   const details = [row.description, row.group].filter(Boolean).join(' · ');
   const target = aliasIdentityDetailTarget(row);
-  return identitySummaryValue(row.name || `Alias ${row.alias_id}`, details, target);
+  const name = Number.isInteger(row.color) ? coloredAliasName(row.name, row.color) : row.name;
+  return identitySummaryValue(name || `Alias ${row.alias_id}`, details, target);
 }
 
 function aliasCoverageIdentityCell(row) {
@@ -28975,7 +28995,7 @@ function channelRadioColumns() {
         radioIdentityValue({ protocol: row.protocol, serving_system_key: p25ServingSystemKey(row),
           canonical_identity: row.last_peer_canonical_identity, observed_working_id: row.last_peer_observed_working_id,
           home_system_name: row.last_peer_home_system_name, native_id: row.last_peer_radio_id },
-          { alias: row.last_peer_alias_name, talkerAlias: row.last_peer_talker_alias,
+          { alias: row.last_peer_alias_name, color: row.last_peer_alias_color, talkerAlias: row.last_peer_talker_alias,
             reference: row.last_peer_entity_ref }),
       sortValue: (row) => radioIdentitySortValue({ protocol: row.protocol, serving_system_key: p25ServingSystemKey(row),
           canonical_identity: row.last_peer_canonical_identity, observed_working_id: row.last_peer_observed_working_id,
@@ -32477,7 +32497,7 @@ async function renderAdminWebDiagnosticLog(renderContext) {
 
 async function renderListenMap() {
   const renderContext = captureRenderContext();
-  const { createListenMap } = await import('./features/listen-map.js?v=17');
+  const { createListenMap } = await import('./features/listen-map.js?v=18');
   if (!renderIsCurrent(renderContext)) return;
   const map = createListenMap({
     node, iconGlyph, iconButton, radioSystemLink,

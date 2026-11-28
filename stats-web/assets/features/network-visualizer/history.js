@@ -1,5 +1,6 @@
 'use strict';
 
+import { commonAliasColor } from '../../core/alias-colors.js?v=1';
 import { systemName, homeSystemName, systemIdentity } from '../../core/system-labels.js?v=2';
 import { formatP25RadioIdentifier, p25IdentityFacts, p25IdentifierText, p25ServingSystemKey } from '../../core/radio-labels.js?v=8';
 
@@ -257,6 +258,7 @@ function ensureGroup(state, system, row, identityKey, atMs = finite(row.observed
     const label = groupLabel(row, identityKey);
     if (label && !group.current && /^\d+$/.test(group.label)) group.label = label;
   }
+  if (!group.current) group.aliasColor = group.label === text(row.target_alias_name) ? row.target_alias_color ?? null : null;
   group.lastAtMs = Math.max(group.lastAtMs, atMs);
   return group;
 }
@@ -283,6 +285,7 @@ function ensureRadio(state, system, row, identityKey, role, atMs = finite(row.ob
       radio.labelIsAlias = Boolean(radioAlias(row, role));
     }
   }
+  if (!radio.current) radio.aliasColor = radio.label === text(row[`${role}_alias_name`]) ? row[`${role}_alias_color`] ?? null : null;
   radio.lastAtMs = Math.max(radio.lastAtMs, atMs);
   return radio;
 }
@@ -401,7 +404,7 @@ function applyRoutineActivity(state, system, row, result, initial, action, inges
   if (!initial && group) {
     const previous = state.talkgroupCallCounts.get(group.key);
     state.talkgroupCallCounts.set(group.key, { key: group.key, systemKey: group.systemKey,
-      identityKey: group.identityKey, nativeId: group.nativeId, label: group.label,
+      identityKey: group.identityKey, nativeId: group.nativeId, label: group.label, aliasColor: group.aliasColor,
       callCount: (previous?.callCount || 0) + 1 });
   }
   const entity = group || radio;
@@ -473,13 +476,13 @@ function applyP25ActivityRows(state, rows, options = {}) {
 function affiliationLabelContext(fact) {
   return { ...fact, source_identity_key: fact.radio_identity_key, source_native_id: fact.radio_id,
     source_radio_id: fact.radio_observed_local_id ?? fact.radio_id,
-    source_alias_name: fact.radio_alias_name, source_talker_alias: fact.radio_talker_alias,
+    source_alias_name: fact.radio_alias_name, source_alias_color: fact.radio_alias_color, source_talker_alias: fact.radio_talker_alias,
     source_canonical_identity: fact.radio_canonical_identity || { wacn: fact.radio_home_wacn,
       system_id: fact.radio_home_system_id, subscriber_id: fact.radio_id },
     source_home_system_name: fact.radio_home_system_name, target_home_system_name: fact.talkgroup_home_system_name, source_observed_working_id: fact.radio_observed_working_id,
     target_identity_key: fact.talkgroup_identity_key, target_native_id: fact.talkgroup_id,
     target_id: fact.talkgroup_observed_local_id ?? fact.talkgroup_id,
-    target_alias_name: fact.talkgroup_alias_name, target_observed_local_id: fact.talkgroup_observed_local_id,
+    target_alias_name: fact.talkgroup_alias_name, target_alias_color: fact.talkgroup_alias_color, target_observed_local_id: fact.talkgroup_observed_local_id,
     target_canonical_group_identity: { wacn: fact.talkgroup_home_wacn,
       system_id: fact.talkgroup_home_system_id, talkgroup_id: fact.talkgroup_id } };
 }
@@ -524,7 +527,9 @@ function applyP25Affiliations(state, update = {}, options = {}) {
     if (same) continue;
     system.name = systemName(fact); system.label = systemLabel(fact);
     radio.label = radioLabel(context, fact.radio_identity_key); radio.labelIsAlias = Boolean(radioAlias(context));
+    radio.aliasColor = context.source_alias_name ? context.source_alias_color ?? null : null;
     group.label = groupLabel(context, fact.talkgroup_identity_key);
+    group.aliasColor = context.target_alias_name ? context.target_alias_color ?? null : null;
     result.changed = true;
     const comparable = prior && text(fact.configuration_id) && prior.configuration_id === fact.configuration_id &&
       prior.talkgroup_identity_key !== fact.talkgroup_identity_key && atMs > finite(prior.confirmed_at_ms);
@@ -562,7 +567,8 @@ function p25TopTalkgroups(state, systemKey = '', limit = 20) {
   const scopedSystem = text(systemKey), size = Math.max(0, Math.floor(finite(limit, 20)));
   return [...state.talkgroupCallCounts.values()].filter(group => !scopedSystem || group.systemKey === scopedSystem)
     .sort((left, right) => right.callCount - left.callCount || left.key.localeCompare(right.key))
-    .slice(0, size).map(group => ({ ...group, label: state.groups.get(group.key)?.label || group.label }));
+    .slice(0, size).map(group => ({ ...group, label: state.groups.get(group.key)?.label || group.label,
+      aliasColor: state.groups.get(group.key)?.aliasColor ?? null }));
 }
 
 // Live supplies complete current tables. Activity observations count actions; these
@@ -589,15 +595,18 @@ function applyP25LiveTables(state, tables = [], options = {}) {
           2 : raw.source_identity_kind_code,
         target_kind: raw.target_entity_ref?.kind || raw.target_kind || text(raw.target_type).toLowerCase(),
         source_native_id: raw.source_id, target_native_id: raw.target_id,
-        source_alias_name: raw.source_alias, target_alias_name: raw.target_alias };
+        source_alias_name: raw.source_alias, target_alias_name: raw.target_alias,
+        source_alias_color: commonAliasColor(raw.source_aliases), target_alias_color: commonAliasColor(raw.target_aliases) };
       const groupIdentity = targetGroupKey(row), radioIdentity = sourceRadioKey(row);
       if (!groupIdentity && !radioIdentity) continue;
       const system = ensureSystem(state, row, now);
       const group = groupIdentity ? ensureGroup(state, system, row, groupIdentity, now) : null;
       const radio = radioIdentity ? ensureRadio(state, system, row, radioIdentity, 'source', now) : null;
-      if (group) { group.label = groupLabel(row, groupIdentity); active.add(group.key); }
+      if (group) { group.label = groupLabel(row, groupIdentity);
+        group.aliasColor = row.target_alias_name ? row.target_alias_color : null; active.add(group.key); }
       if (radio) {
         radio.label = radioLabel(row, radioIdentity); radio.labelIsAlias = Boolean(radioAlias(row));
+        radio.aliasColor = row.source_alias_name ? row.source_alias_color : null;
         active.add(radio.key);
         if (group) {
           if (!radio.visualGroupKey && !radio.activityGroupKey) radio.activityGroupKey = group.key;
@@ -609,7 +618,7 @@ function applyP25LiveTables(state, tables = [], options = {}) {
   }
   const signature = JSON.stringify([...active].sort().map(key => {
     const entity = state.radios.get(key) || state.groups.get(key);
-    return [key, entity.label, state.systems.get(entity.systemKey)?.label,
+    return [key, entity.label, entity.aliasColor, state.systems.get(entity.systemKey)?.label,
       [...(activeRadioGroups.get(key) || [])].sort()];
   }));
   result.changed = !wasAvailable || signature !== state.liveActivitySignature;
@@ -750,7 +759,7 @@ function buildP25Graph(state, systemKey = '', atMs = Date.now(), focusGroupKey =
     radius: system.radius, systemKey: system.key }];
   groups.forEach((group) => {
     const position = groupPositions.get(group.key);
-    nodes.push({ id: group.key, type: 'talkgroup', label: group.label,
+    nodes.push({ id: group.key, type: 'talkgroup', label: group.label, aliasColor: group.aliasColor,
       x: position.x, y: position.y, z: position.z, radius: 13, systemKey,
       active: state.activeKeys.has(group.key), signalAction: visibleSignal(group, atMs, highlighted, state) });
   });
@@ -765,7 +774,7 @@ function buildP25Graph(state, systemKey = '', atMs = Date.now(), focusGroupKey =
     const parent = groupPositions.get(parentKey) || system;
     members.forEach((radio) => {
       Object.assign(radio, radioPosition(radio, parent, parentKey, system.radius));
-      nodes.push({ id: radio.key, type: 'radio', label: radio.label, x: radio.x, y: radio.y, z: radio.z,
+      nodes.push({ id: radio.key, type: 'radio', label: radio.label, aliasColor: radio.aliasColor, x: radio.x, y: radio.y, z: radio.z,
         radius: 6.5, systemKey, groupKey: parentKey, affiliationGroupKey: currentGroup(radio),
         active: state.activeKeys.has(radio.key), signalAction: visibleSignal(radio, atMs, highlighted, state) });
     });

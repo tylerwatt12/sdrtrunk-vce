@@ -1,5 +1,6 @@
 'use strict';
 
+import { applyAliasColor } from '../../core/alias-colors.js?v=1';
 import {
   createP25HistoryState,
   applyP25ActivityRows,
@@ -11,10 +12,10 @@ import {
   p25ActionCount,
   p25TopTalkgroups,
   mostActiveP25System
-} from './history.js?v=24';
+} from './history.js?v=25';
 import { createP25ActivityFeed } from './live.js?v=6';
 import { createP25CameraCoordinator } from './camera.js?v=5';
-import { createP25Renderer } from './renderer.js?v=19';
+import { createP25Renderer } from './renderer.js?v=20';
 import { createFormWorkflow } from '../../core/form-workflows.js?v=6';
 import {
   P25_EVENT_SETTINGS,
@@ -400,6 +401,8 @@ function createP25Visualizer(dependencies = {}) {
     setHidden(scopeGroupName, Boolean(groupDestination));
     setText(scopeGroupLink, groupDestination ? group?.label || '' : '');
     setText(scopeGroupName, groupDestination ? '' : group?.label || '');
+    applyAliasColor(scopeGroupLink, group?.aliasColor);
+    applyAliasColor(scopeGroupName, group?.aliasColor);
     if (groupDestination && scopeGroupLink.getAttribute('href') !== groupDestination) scopeGroupLink.href = groupDestination;
     else if (!groupDestination && scopeGroupLink.hasAttribute('href')) scopeGroupLink.removeAttribute('href');
     setText(scopeSystemPrefix, group ? 'System: ' : '');
@@ -654,7 +657,7 @@ function createP25Visualizer(dependencies = {}) {
     if (talkgroupsOpening) return;
     talkgroupsOpening = true;
     try {
-      const { createP25TalkgroupsPanel } = await import('./talkgroups.js?v=3');
+      const { createP25TalkgroupsPanel } = await import('./talkgroups.js?v=4');
       if (closed) return;
       talkgroupsPanel ||= createP25TalkgroupsPanel({ node, iconButton, openReadOnlyModal,
         getTalkgroups: key => p25TopTalkgroups(state, key), renderTalkgroup: dependencies.renderTalkgroup,

@@ -4032,6 +4032,7 @@ class StatsWebDatabaseTest
             statement.executeUpdate("DELETE FROM trunked_radio_affiliation");
             statement.executeUpdate("INSERT INTO alias(id,alias_list_id,name,matcher_type,protocol,value) " +
                 "VALUES(9901,71,'Current Unit','RADIO_ID','APCO25',202)");
+            statement.executeUpdate("UPDATE alias SET color=-16776961 WHERE id=9901");
             statement.executeUpdate("""
                 INSERT INTO trunked_radio_affiliation(radio_system_id,radio_identity_id,talkgroup_identity_id,
                     channel_id,radio_observed_local_id,talkgroup_observed_local_id,confirmed_at_ms,radio_observed_working_id)
@@ -4050,6 +4051,7 @@ class StatsWebDatabaseTest
         assertEquals(P25_CHANNEL_A,row.path("configuration_id").textValue());
         assertEquals(10000,row.path("confirmed_at_ms").asLong());
         assertEquals("Current Unit",row.path("radio_alias_name").textValue());
+        assertEquals(-16776961,row.path("radio_alias_color").intValue());
         assertEquals("p25",row.path("protocol").textValue());
         assertFalse(row.has("id"));
         assertFalse(row.has("alias_list_id"));

@@ -94,10 +94,14 @@ async function main() {
   assert.equal(retained.available, false);
   const aliasRefresh = history.createP25HistoryState();
   applyRows(aliasRefresh, [{ ...row(1, 'A', 100), source_alias_name: 'Old Alias' }], { initial: true });
-  applyAffiliations(aliasRefresh, [fact('A', 200, { radio_alias_name: 'New Alias' })], { initial: true });
+  applyAffiliations(aliasRefresh, [fact('A', 200, { radio_alias_name: 'New Alias', radio_alias_color: -16776961, talkgroup_alias_name: 'Dispatch', talkgroup_alias_color: -65536 })], { initial: true });
   assert.equal(aliasRefresh.radios.get(radioKey).label, 'New Alias');
+  const aliasGraph = history.buildP25Graph(aliasRefresh, 'system');
+  assert.equal(aliasGraph.nodes.find(node => node.type === 'radio').aliasColor, -16776961);
+  assert.equal(aliasGraph.nodes.find(node => node.type === 'talkgroup').aliasColor, -65536);
   applyAffiliations(aliasRefresh, [fact('A', 300)], { initial: true });
   assert.equal(aliasRefresh.radios.get(radioKey).label, '7001', 'cached Activity cannot restore an alias removed from canonical state');
+  assert.equal(aliasRefresh.radios.get(radioKey).aliasColor, null, 'Removing a name clears its paint too.');
   const nativeLabels = history.createP25HistoryState();
   applyAffiliations(nativeLabels, [fact('A', 100, { radio_system_key: 'p25:bee00:123',
     radio_canonical_identity: { wacn: 0xbee00, system_id: 0x124, subscriber_id: 9001 },

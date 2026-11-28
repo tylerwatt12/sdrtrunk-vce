@@ -1829,6 +1829,7 @@ public class StatsWebServerService implements AutoCloseable
                 row.put("description", alias.description());
                 row.put("matcher_type", alias.matcherType());
                 row.put("matcher", alias.matcher());
+                row.put("color", alias.color());
                 return row;
             }).toList();
             List<Map<String,Object>> unmatched = coverage.unmatchedAliasLists().stream().map(aliasList ->

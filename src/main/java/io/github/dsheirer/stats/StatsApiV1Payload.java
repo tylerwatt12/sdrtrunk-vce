@@ -41,7 +41,8 @@ final class StatsApiV1Payload
         "source_canonical_group_identity", "target_canonical_group_identity",
         "source_observed_local_id", "target_observed_local_id",
         "source_observed_working_id", "target_observed_working_id", "target_kind", "serving_system_key",
-        "source_alias_name", "target_alias_name", "source_talker_alias", "target_talker_alias",
+        "source_alias_name", "target_alias_name", "source_alias_color", "target_alias_color",
+        "source_talker_alias", "target_talker_alias",
         "source_home_system_name", "target_home_system_name", "system_name", "system_names",
         "radio_system_key", "radio_system_entity_ref", "wacn", "system_id");
     private static final Set<String> INTERNAL_FIELDS = Set.of(

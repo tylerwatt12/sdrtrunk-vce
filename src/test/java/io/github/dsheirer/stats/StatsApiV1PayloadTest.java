@@ -29,7 +29,7 @@ class StatsApiV1PayloadTest
               "source_identity_key":"v1-r-abcde-123-42","target_identity_key":"v1-g-abcde-123-501",
               "source_native_id":42,"target_native_id":501,"target_kind_code":1,
               "source_canonical_wacn":703710,"source_canonical_system_id":291,"source_canonical_subscriber_id":42,
-              "source_alias_name":null,"system_name":null,"unrelated_internal_field":"removed"}]
+              "source_alias_name":null,"source_alias_color":-65536,"target_alias_color":-16776961,"system_name":null,"unrelated_internal_field":"removed"}]
             """);
         JsonNode before = source.deepCopy();
         JsonNode expected = mapper.readTree("""
@@ -40,7 +40,7 @@ class StatsApiV1PayloadTest
               "source_canonical_identity":{"wacn":703710,"system_id":291,"subscriber_id":42},
               "target_canonical_group_identity":{"wacn":703710,"system_id":291,"talkgroup_id":501},
               "source_observed_local_id":42,"target_observed_local_id":null,
-              "source_alias_name":null,"system_name":null}]
+              "source_alias_name":null,"source_alias_color":-65536,"target_alias_color":-16776961,"system_name":null}]
             """);
         var rows = StatsApiV1Payload.p25VisualizerRows(source);
         assertEquals(expected,mapper.readTree(mapper.writeValueAsBytes(rows)));

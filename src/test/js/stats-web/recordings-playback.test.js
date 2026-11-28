@@ -96,7 +96,7 @@ async function main() {
   const formWorkflowsUrl = pathToFileURL(path.resolve(path.dirname(modulePath), '../core/form-workflows.js')).href;
   const callDisplayRetentionUrl = pathToFileURL(path.resolve(path.dirname(modulePath), '../core/call-display-retention.js')).href;
   const guideDataUrl = pathToFileURL(path.resolve(path.dirname(modulePath), '../guides/recordings-data.js')).href;
-  const executable = source.replace(/^import .*dual-range.*;\r?\n/m, 'const createDualRange = () => {};\n')
+  const executable = source.replace(/from '\.\.\/core\/alias-colors\.js\?v=\d+'/, `from '${pathToFileURL(path.resolve(path.dirname(modulePath), '../core/alias-colors.js')).href}'`).replace(/^import .*dual-range.*;\r?\n/m, 'const createDualRange = () => {};\n')
     .replace(/from '\.\.\/core\/system-labels\.js\?v=\d+'/, `from '${labelsUrl}'`)
     .replace(/from '\.\.\/core\/radio-labels\.js\?v=\d+'/, `from '${radioLabelsUrl}'`)
     .replace(/from '\.\.\/core\/source-names\.js\?v=\d+'/, `from '${sourceNamesUrl}'`)

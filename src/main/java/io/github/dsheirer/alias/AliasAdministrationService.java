@@ -328,7 +328,7 @@ public final class AliasAdministrationService
                     return new ScanListCoverageAlias(alias.getId(), alias.getAliasListId(),
                         definition != null ? definition.getName() : alias.getAliasListName(), alias.getGroup(),
                         alias.getName(), alias.getDescription(), matcher != null ? matcher.getType().name() : null,
-                        matcher != null ? matcher.toString() : null);
+                        matcher != null ? matcher.toString() : null, alias.getColor());
                 }).toList();
             List<ScanListCoverageAliasList> unmatched = unmatchedIds.stream().sorted().map(definitions::get)
                 .filter(Objects::nonNull).map(definition -> new ScanListCoverageAliasList(definition.getId(),
@@ -1908,7 +1908,7 @@ public final class AliasAdministrationService
     }
 
     public record ScanListCoverageAlias(long aliasId, long aliasListId, String aliasListName, String group,
-                                        String name, String description, String matcherType, String matcher)
+                                        String name, String description, String matcherType, String matcher, int color)
     {
     }
 

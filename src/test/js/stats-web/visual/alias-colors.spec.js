@@ -57,7 +57,7 @@ for (const theme of ['light','dark']) for (const width of [1280,390]) {
     expect(fixture.pageErrors).toEqual([]);expect(fixture.unexpected).toEqual([]);
   });
 
-  test(`Detail aliases are colored without changing directory rendering ${theme} ${width}`,async({page})=>{
+  test(`Detail aliases share the palette with directory rendering ${theme} ${width}`,async({page})=>{
     await page.setViewportSize({width,height:900});
     const fixture=await installSiteStyleApplication(page,theme,undefined,{decorateResponse(data) {
       if (data?.alias_name) return {...data,alias_color:blue};
@@ -116,7 +116,7 @@ for (const theme of ['light','dark']) {
     await expectContrast(page,{reportName:`alias-classic-${theme}`});
   });
 
-  test(`Recorded audio uses current alias colors without coloring the recording catalog ${theme}`,async({page})=>{
+  test(`Recorded audio and the recording catalog share current alias colors ${theme}`,async({page})=>{
     await page.setViewportSize({width:390,height:844});
     await openAudioApp(page,{theme,calls:[{...recording,source_alias_color:red,group_alias_color:blue}],
       feedCallsEnabled:false});
@@ -125,7 +125,7 @@ for (const theme of ['light','dark']) {
     const player=page.locator('#audio-dock');
     await expect(player).toHaveAttribute('data-source','recordings');
     await expect(player.locator('.audio-dock-compact-copy > strong')).toHaveAttribute('data-alias-family','8');
-    await expect(page.locator('#content .ui-alias-color')).toHaveCount(0);
+    await expect(page.locator('.recordings-call-title .ui-alias-color').first()).toHaveAttribute('data-alias-family','8');
     await expectContrast(page,{reportName:`alias-recorded-player-${theme}`});
   });
 }

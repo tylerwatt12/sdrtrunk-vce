@@ -795,6 +795,7 @@ class AliasAdministrationServiceTest
             long dispatchId = dispatch.aliasIds().getFirst();
             long operationsId = operations.aliasIds().getFirst();
             long tacticalId = tactical.aliasIds().getFirst();
+            manager.getAliasModel().getAlias(operationsId).setColor(-16776961);
 
             ScanList southwest = new ScanList(ScanList.UNASSIGNED_ID, 10, "SouthWest",
                 "Southwest calls", true, false);
@@ -865,6 +866,7 @@ class AliasAdministrationServiceTest
             AliasAdministrationService.ScanListCoverage southwestCoverage =
                 service.scanListCoverage(southwestId);
             assertEquals(southwestId, southwestCoverage.scanList().getId());
+            assertEquals(-16776961, southwestCoverage.aliases().getFirst().color());
             assertEquals(2, southwestCoverage.aliasCount());
             assertFalse(southwestCoverage.truncated());
             assertEquals(List.of(operationsId, tacticalId), southwestCoverage.aliases().stream()

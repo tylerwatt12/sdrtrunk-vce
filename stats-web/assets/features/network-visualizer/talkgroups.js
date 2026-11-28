@@ -21,7 +21,7 @@ export function createP25TalkgroupsPanel({ node, iconButton, openReadOnlyModal,
     if (!opened || disposed || document.hidden) return;
     const groups = system?.key ? getTalkgroups(system.key).slice(0, 20) : [];
     const nextSignature = JSON.stringify([system?.key, system?.name, system?.identity, system?.label,
-      groups.map(group => [group.key, group.systemKey, group.identityKey, group.nativeId, group.label, group.callCount])]);
+      groups.map(group => [group.key, group.systemKey, group.identityKey, group.nativeId, group.label, group.aliasColor, group.callCount])]);
     if (signature === nextSignature) return;
     const focusedKey = list.contains(document.activeElement) ?
       document.activeElement.closest('[data-talkgroup-key]')?.dataset.talkgroupKey : null;

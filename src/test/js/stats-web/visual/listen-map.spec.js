@@ -99,6 +99,8 @@ test('public listener sees geographic map, trail, standard icon, and selected de
     '/api/v1/listen/map/icons/fire-truck?v=2');
   await expect(page.locator('.listen-map-trails path')).toHaveCount(1);
   await expect(page.locator('.listen-map-details')).toContainText('Engine 4');
+  await expect(page.locator('.listen-map-list-item .ui-alias-color')).toHaveAttribute('data-alias-family', '0');
+  await expect(page.locator('.listen-map-details h3 .ui-alias-color')).toHaveAttribute('data-alias-family', '0');
   await expect(page.locator('.listen-map-details')).toContainText('County P25');
   await expect(page.locator('.listen-map-details')).toContainText('41.50200, -81.68500');
   await expect(page.locator('.listen-map-details')).toContainText('41 km/h');

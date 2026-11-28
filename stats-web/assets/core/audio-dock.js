@@ -127,6 +127,11 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
     link.href = target;
     return link;
   };
+  const coloredIdentityLink = (label, reference, color) => {
+    const text = node('span');
+    text.append(identityLink(label, reference));
+    return applyAliasColor(text, color);
+  };
   const renderTitle = (label, reference) => {
     const target = canViewRadio() ? entityRefHref(reference) : null;
     const link = nowTitle.firstElementChild;
@@ -791,8 +796,8 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
     const sourceUnknown = unknownSource(call);
     const options = { empty: !displayed, includeEmpty: true };
     panelHost.append(factList([
-      ['Target', title(call), call.target_entity_ref], ['Target ID', targetId(call), call.target_entity_ref],
-      ['Source', sourceName(call), sourceUnknown ? null : call.source_entity_ref],
+      ['Target', displayed ? coloredIdentityLink(title(call), call.target_entity_ref, callAliasColor(call, 'target')) : '', call.target_entity_ref], ['Target ID', targetId(call), call.target_entity_ref],
+      ['Source', displayed ? coloredIdentityLink(sourceName(call), sourceUnknown ? null : call.source_entity_ref, sourceUnknown ? null : unknownSource(call) ? null : callAliasColor(call, 'source')) : '', sourceUnknown ? null : call.source_entity_ref],
       ['Source ID', sourceId(call), sourceUnknown ? null : call.source_entity_ref],
       ['System', systemLabel(call), call.radio_system_entity_ref], ['Channel', call.channel, call.entity_ref],
       ['Started', date(call)], ['Duration', call.duration_ms !== undefined ? `${Number(call.duration_ms) / 1000}s` : null],
@@ -846,9 +851,12 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
     const key = queueEntryKey(call, index); button.dataset.queueKey = key;
     button.setAttribute('aria-pressed', String(selectedQueueKey === key));
     const copy = node('span', 'audio-dock-queue-copy ui-heading-group');
-    const heading = node('strong'); heading.append(identityLink(title(call), call.target_entity_ref));
-    copy.append(heading, node('span', 'ui-muted ui-label',
-      [sourceName(call), call.duration_ms ? `${Number(call.duration_ms) / 1000}s` : ''].filter(Boolean).join(' · ') || '—'));
+    const heading = node('strong'); heading.append(coloredIdentityLink(title(call), call.target_entity_ref, callAliasColor(call, 'target')));
+    const subtitle = node('span', 'ui-muted ui-label');
+    const name = sourceName(call), duration = call.duration_ms ? `${Number(call.duration_ms) / 1000}s` : '';
+    subtitle.append(applyAliasColor(node('span', '', name), unknownSource(call) ? null : callAliasColor(call, 'source')),
+      name && duration ? ' · ' : '', duration || (name ? '' : '—'));
+    copy.append(heading, subtitle);
     if (currentRow) copy.prepend(node('span', 'ui-muted ui-label', state().stopped ? 'Last played' : state().paused ? 'Paused' : 'Now playing'));
     if (detailed) {
       const frequency = Number(call.frequency_hz);
@@ -888,7 +896,11 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
     sidebarCount.textContent = teaserCount.textContent = summary;
     count.replaceChildren(document.createTextNode(summary)); appendIcon(count, 'chevron-right'); count.dataset.uiHint = `${queueCount()} calls queued`;
     teaser.dataset.uiHint = `${queueCount()} calls queued`; nextTitle.textContent = next ? title(next) : 'Nothing queued';
-    nextSubtitle.textContent = next ? [sourceName(next), next.duration_ms ? `${Number(next.duration_ms) / 1000}s` : ''].filter(Boolean).join(' · ') : 'Choose a call to listen';
+    applyAliasColor(nextTitle, callAliasColor(next, 'target'));
+    const name = next ? sourceName(next) : '', duration = next?.duration_ms ? `${Number(next.duration_ms) / 1000}s` : '';
+    nextSubtitle.replaceChildren(next ? applyAliasColor(node('span', '', name),
+      unknownSource(next) ? null : callAliasColor(next, 'source')) : 'Choose a call to listen',
+      name && duration ? ' · ' : '', duration);
     clearQueue.disabled = !isAllowed() || !queueCount() && !state().continuation;
     sidebarClickMode.hidden = source !== 'recordings';
     const nextKey = JSON.stringify([source, calls, selectedQueueKey, getSourceNameDisplay()]);
@@ -905,7 +917,8 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
       inspector.hidden = !call;
       if (!call) return;
       const heading = node('p');
-      heading.append(identityLink(title(call), call.target_entity_ref), ` · ${sourceName(call)}`);
+      heading.append(coloredIdentityLink(title(call), call.target_entity_ref, callAliasColor(call, 'target')), ' · ',
+        applyAliasColor(node('span', '', sourceName(call)), unknownSource(call) ? null : callAliasColor(call, 'source')));
       inspector.append(heading,
         node('p', 'ui-muted ui-label', [call.channel || call.channel_name, systemLabel(call), date(call),
           Number(call.frequency_hz) > 0 ? `${(Number(call.frequency_hz) / 1e6).toFixed(5)} MHz` : ''].filter(Boolean).join(' · ')));
@@ -1225,7 +1238,7 @@ export function createAudioDock({ node, iconButton, uiToggleField, recordings, g
     const sourceLabelText = sourceName(call);
     compactSubtitle.replaceChildren();
     if (sourceLabelText) {
-      compactSubtitle.append(applyAliasColor(node('span', '', sourceLabelText), callAliasColor(call, 'source')));
+      compactSubtitle.append(applyAliasColor(node('span', '', sourceLabelText), unknownSource(call) ? null : callAliasColor(call, 'source')));
       if (call?.channel || call?.channel_name) compactSubtitle.append(` · ${call.channel || call.channel_name}`);
     } else compactSubtitle.textContent = subtitle(call) || (source === 'live' ? 'Select a List to listen' : 'Choose a recording to play');
     compactSubtitle.dataset.uiHint = [sourceSummary(call), call?.channel || call?.channel_name].filter(Boolean).join(' · ') || compactSubtitle.textContent;

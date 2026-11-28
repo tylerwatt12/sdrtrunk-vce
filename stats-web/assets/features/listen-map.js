@@ -2,6 +2,7 @@
 
 import { systemLabel, systemName, homeSystemName, systemIdentity } from '../core/system-labels.js?v=2';
 import { formatP25RadioIdentifier, parseP25RadioIdentifier, p25ServingSystemKey } from '../core/radio-labels.js?v=8';
+import { applyAliasColor } from '../core/alias-colors.js?v=1';
 import { createTableOverflow } from '../core/table-overflow.js?v=2';
 
 const TILE_SIZE = 256;
@@ -506,8 +507,10 @@ function createListenMap({ node, iconGlyph, iconButton, fetchSnapshot, iconUrl,
       icon.src = iconUrl(entity.icon);
       const copy = node('span', 'listen-map-list-copy');
       const context = [entity.identifier, entity.alias_list].filter(Boolean).join(' · ');
-      copy.append(node('strong', '', entity.label),
-        node('small', '', context || 'Unknown'));
+      const name = node('strong');
+      name.append(applyAliasColor(node('span', '', entity.label),
+        entity.color ? parseInt(entity.color.slice(1), 16) : null));
+      copy.append(name, node('small', '', context || 'Unknown'));
       button.append(icon, copy);
       button.addEventListener('click', () => select(entity.id, true));
       list.append(button);
@@ -548,7 +551,9 @@ function createListenMap({ node, iconGlyph, iconButton, fetchSnapshot, iconUrl,
       historyActions.append(node('span', '', String(selected.positions.length)));
       historyHeader.append(node('h4', '', 'History'), historyActions);
       const history = historyTable(selected, historyActions);
-      details.append(node('h3', '', selected.label), facts, historyHeader, history);
+      const heading = node('h3');
+      heading.append(applyAliasColor(node('span', '', selected.label), selected.color ? parseInt(selected.color.slice(1), 16) : null));
+      details.append(heading, facts, historyHeader, history);
       if (historyPosition?.entityId === selected.id) {
         history.scrollLeft = historyPosition.left;
         history.scrollTop = historyPosition.top;

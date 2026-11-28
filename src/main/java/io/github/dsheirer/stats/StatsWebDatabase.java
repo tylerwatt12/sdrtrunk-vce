@@ -5828,7 +5828,8 @@ class StatsWebDatabase
                             {"talkgroup_identity_key","target_identity_key"},{"radio_id","source_native_id"},
                             {"talkgroup_id","target_native_id"},{"radio_observed_local_id","source_radio_id"},
                             {"talkgroup_observed_local_id","target_id"},{"radio_observed_working_id","source_observed_working_id"},
-                            {"radio_alias_name","source_alias_name"},{"radio_talker_alias","source_talker_alias"},
+                            {"radio_alias_name","source_alias_name"},{"radio_alias_color","source_alias_color"},
+                            {"talkgroup_alias_color","target_alias_color"},{"radio_talker_alias","source_talker_alias"},
                             {"talkgroup_alias_name","target_alias_name"},{"radio_home_system_name","source_home_system_name"},
                             {"talkgroup_home_system_name","target_home_system_name"}})
                             if(row.has(field[1])) value.set(field[0],row.get(field[1]));

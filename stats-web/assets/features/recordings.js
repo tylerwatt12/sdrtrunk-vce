@@ -1,3 +1,4 @@
+import { aliasColorFamily, applyAliasColor, callAliasColor } from '../core/alias-colors.js?v=1';
 import { systemLabel, systemName, homeSystemName } from '../core/system-labels.js?v=2';
 import { formatP25RadioIdentifier, p25IdentityFacts, p25IdentifierText, p25RadioIdentityKnown, p25ServingSystemKey } from '../core/radio-labels.js?v=8';
 import { formatSourceName } from '../core/source-names.js?v=1';
@@ -1489,7 +1490,7 @@ export function createRecordingsFeature(deps) {
       facts.forEach(([name, detail]) => {
         if (shell && (detail === '' || detail === null || detail === undefined)) {
           list.append(node('dt', '', name), node('dd', '', ''));
-        } else appendFact(node, list, name, detail);
+        } else appendFact(node, list, name, aliasFactValue(name, detail, call));
       });
       if (!title) host.append(list);
       else {
@@ -1642,9 +1643,10 @@ export function createRecordingsFeature(deps) {
           const open = anchor(entity.text, destination, 'ui-entity-link');
           open.setAttribute('aria-label', `Open ${entity.title.toLowerCase()} page`);
           open.dataset.uiHint = `Open ${entity.text}`;
+          if (['source', 'target'].includes(entity.field)) open.replaceChildren(aliasName(entity.text, call, entity.field === 'source' ? 'source' : 'target'));
           if (iconGlyph) open.append(iconGlyph('icon-open-details'));
           text.append(open);
-        } else text.append(node('span', '', entity.text));
+        } else text.append(['source', 'target'].includes(entity.field) ? aliasName(entity.text, call, entity.field === 'source' ? 'source' : 'target') : node('span', '', entity.text));
         if (expanded && entity.extra && String(entity.extra) !== entity.text) text.append(node('small', '', String(entity.extra)));
         identity.append(node('span', '', entity.title), text);
         const actions = node('div', 'ui-action-row recordings-call-entity-actions');
@@ -1683,7 +1685,7 @@ export function createRecordingsFeature(deps) {
           const group = node('section', 'ui-form-section');
           if (title) group.append(node('h4', 'ui-section-heading', title));
           const list = node('dl', `ui-fact-list${!title ? ' recordings-call-extra-facts' : ''}`);
-          remaining.forEach(([name, detail]) => appendFact(node, list, name, detail)); group.append(list);
+          remaining.forEach(([name, detail]) => appendFact(node, list, name, aliasFactValue(name, detail, call))); group.append(list);
           panels.get(destination).append(group);
         }
         if (typeof call.vc_quality_pct === 'number') panels.get('quality').append(node('p', 'recordings-dialog-help',
@@ -1750,6 +1752,32 @@ export function createRecordingsFeature(deps) {
     return modal;
   }
 
+  function aliasName(text, row, side) {
+    const configured = side === 'source' ? value(row, 'source_alias', 'radio_alias') :
+      recordingHasTalkgroup(row) ? value(row, 'talkgroup_alias', 'group_alias', 'talkgroup_name') :
+        value(row, 'destination_radio_alias');
+    const index = configured ? String(text).indexOf(String(configured)) : -1;
+    if (index < 0 || aliasColorFamily(callAliasColor(row, side)) === null) return text;
+    const result = document.createDocumentFragment();
+    result.append(String(text).slice(0, index),
+      applyAliasColor(node('span', '', configured), callAliasColor(row, side)),
+      String(text).slice(index + String(configured).length));
+    return result;
+  }
+
+  function aliasFactValue(name, detail, row) {
+    const side = ['Source', 'Source alias'].includes(name) ? 'source' :
+      ['Target', 'Talkgroup alias', 'Patch alias', 'Destination alias'].includes(name) ? 'target' : null;
+    if (!side || !detail) return detail;
+    if (detail.nodeType === 1) {
+      const configured = side === 'source' ? value(row, 'source_alias', 'radio_alias') :
+        value(row, 'talkgroup_alias', 'group_alias', 'destination_radio_alias');
+      if (configured && detail.textContent.includes(configured)) applyAliasColor(detail, callAliasColor(row, side));
+      return detail;
+    }
+    return aliasName(detail, row, side);
+  }
+
   function callCard(row, sharedContext = []) {
     const card = node('article', 'recordings-call'); card.dataset.recordingId = String(row.id);
     card.dataset.recordingKey = callKey(row);
@@ -1769,7 +1797,9 @@ export function createRecordingsFeature(deps) {
     const time = node('div', 'recordings-call-time', timeOnly(millis(row))); time.dataset.uiHint = dateTime(millis(row));
     const length = node('span', 'recordings-call-duration', duration(row));
     const heading = node('div', 'recordings-call-heading');
-    heading.append(button(node, label(row), activate, 'link-button ui-row-action recordings-call-title'));
+    const title = button(node, label(row), activate, 'link-button ui-row-action recordings-call-title');
+    title.replaceChildren(aliasName(label(row), row, 'target'));
+    heading.append(title);
     const hasGroup = recordingHasTalkgroup(row), targetRadio = value(row, 'destination_radio_id');
     const id = hasGroup ? recordingGroupId(row, 'target', value(row, 'talkgroup_id', 'group_id')) : targetRadio !== null ? recordingRadioId(row, 'target', targetRadio) : null;
     if (id !== null && !label(row).includes(String(id))) heading.append(node('span', 'recordings-call-identity', String(id)));
@@ -1788,7 +1818,8 @@ export function createRecordingsFeature(deps) {
       heading.append(reception);
     }
     const sourceText = sourceLabel(row, getSourceNameDisplay());
-    const source = node('div', 'recordings-call-source', sourceText ? sourceText.replace(/^Radio\s+/i, '') : '—');
+    const source = node('div', 'recordings-call-source');
+    source.append(aliasName(sourceText ? sourceText.replace(/^Radio\s+/i, '') : '—', row, 'source'));
     source.setAttribute('aria-label', sourceText ? `Source ${sourceText}` : 'Source radio not recorded');
     const frequencyCell = node('div', 'recordings-call-frequency', frequency(row) || '—');
     const actions = node('div', 'recordings-call-actions'); actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${description}`); actions.append(info);

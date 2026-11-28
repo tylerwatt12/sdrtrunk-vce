@@ -23,11 +23,11 @@ async function expectDestination(link, page, reference) {
 
 test('player and queued talkgroups retain their own system destinations and separate queue inspection', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const otherSystem = { ...recording, id: 18, start_ms: recording.start_ms + 60_000,
+  const otherSystem = { ...recording, group_alias_color: -16776961, id: 18, start_ms: recording.start_ms + 60_000,
     end_ms: recording.end_ms + 60_000, system_key: 'p25:00002:001', system_name: 'Neighbor Public Safety',
     target_entity_ref: { kind: 'talkgroup', radio_system_key: 'p25:00002:001',
       identity_key: 'v1-g-00002-001-1201' } };
-  await openAudioApp(page, { calls: [recording, otherSystem] });
+  await openAudioApp(page, { calls: [{ ...recording, group_alias_color: -65536 }, otherSystem] });
   await chooseRecording(page, 'Continue from here');
 
   // The compact title remains a normal expansion control.
@@ -38,6 +38,7 @@ test('player and queued talkgroups retain their own system destinations and sepa
 
   const queued = dock(page).locator('.audio-dock-up-next .audio-dock-queue-item');
   await expect(queued).toHaveCount(1);
+  await expect(queued.locator('[data-alias-family="8"]')).toHaveText('Fire Dispatch');
   await expectDestination(queued.getByRole('link', { name: 'Fire Dispatch', exact: true }),
     page, otherSystem.target_entity_ref);
   const inspect = queued.getByRole('button', { name: 'View queued call Fire Dispatch', exact: true });

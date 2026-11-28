@@ -503,7 +503,7 @@ async function main() {
   assert.equal(sourceLessGrant.radios.size, 0);
   assert.deepEqual(history.p25TopTalkgroups(sessionCalls, SYSTEM_A, 1)[0], {
     key: `${SYSTEM_A}:v1-g-101`, systemKey: SYSTEM_A, identityKey: 'v1-g-101', nativeId: 101,
-    label: 'Dispatch', callCount: 1
+    label: 'Dispatch', aliasColor: null, callCount: 1
   });
   assert.equal(history.p25TopTalkgroups(sessionCalls, SYSTEM_B)[0].label, 'County Dispatch');
   assert.deepEqual(history.p25TopTalkgroups(sessionCalls, 'unknown'), []);

@@ -44,7 +44,7 @@ assert.equal(members.has(undefined), false, 'Malformed rows must not collapse in
 
 const patchRenderer = functionSource('renderTrunkedChannel', 'specialIdentifierLabel');
 assert.match(patchRenderer, /id: 'regroup-type', label: 'Type', render: \(row\) => patchTypeLabel\(row\.regroup_type\)/);
-assert.match(patchRenderer, /groupIdentityValue\(row, \{ id: row\.local_patch_group_id, alias: row\.patch_alias_name \}\)/);
+assert.match(patchRenderer, /groupIdentityValue\(row, \{ id: row\.local_patch_group_id, alias: row\.patch_alias_name, color: row\.patch_alias_color \}\)/);
 assert.match(patchRenderer, /groupIdentityValue\(member, \{ id: member\.local_talkgroup_id \}\)/);
 assert.match(patchRenderer, /radioIdentityValue\(member, \{ id: member\.local_radio_id \}\)/);
 assert.doesNotMatch(patchRenderer, /id: '(?:patch-name|member-talkgroup-names|member-radio-names)'/);

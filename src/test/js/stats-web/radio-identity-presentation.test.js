@@ -342,13 +342,19 @@ const dockDetails = vm.runInNewContext(`(() => {
   let navigationAllowed = true;
   const panelHost = node('div');
   const canViewRadio = () => navigationAllowed;
+  const identityLink = (label, reference) => {
+    const link = node(navigationAllowed && reference?.href ? 'a' : 'span', '', label);
+    if (navigationAllowed && reference?.href) link.href = reference.href;
+    return link;
+  };
+  ${dockSource.slice(dockSource.indexOf('  const coloredIdentityLink ='), dockSource.indexOf('  const renderTitle ='))}
   ${dockSource.slice(dockSource.indexOf('  function patchMembers('),
     dockSource.indexOf('  const queueEntryKey ='))}
   return { render(call, allowed = true) {
     liveState = { current: call, stopped: false, scanLists: [] };
     navigationAllowed = allowed; panelHost.childNodes = []; renderLiveDetails(); return panelHost;
   }, renderIdle() { liveState = {}; panelHost.childNodes = []; renderLiveDetails(); return panelHost; } };
-})()`, { node: detailNode, ...radioLabels, ...systemLabels, ...callFormats, ...callAudioDetails,
+})()`, { ...aliasColors, node: detailNode, ...radioLabels, ...systemLabels, ...callFormats, ...callAudioDetails,
   title: dock.title, sourceName: dock.sourceName, sourceId: dock.sourceId, targetId: dock.targetId,
   unknownSource: dock.unknownSource,
   date: () => '', entityRefHref: reference => reference?.href || '' });
@@ -989,19 +995,19 @@ assert.equal(groupLinks.groupIdentityLink(nxdnZeroGroup, 0, 'Security').label, '
   'The configured talkgroup-zero alias stays primary in linked catalog rows.');
 let tableNavigationAllowed = true;
 const tableCells = vm.runInNewContext([
-  'identitySummaryValue', 'radioDisplayId', 'groupIdentityDisplayId', 'tableIdentityParts',
+  'identitySummaryValue', 'coloredAliasName', 'radioDisplayId', 'groupIdentityDisplayId', 'tableIdentityParts',
   'tableIdentityValue', 'radioIdentityValue', 'groupIdentityValue', 'radioIdentitySortValue',
   'groupIdentitySortValue', 'channelGroupIdentityColumns', 'channelRadioColumns'
 ].map(name => functionSource(name)).join('\n') + '\n({radioIdentityValue, groupIdentityValue, radioIdentitySortValue, ' +
   'channelGroupIdentityColumns, channelRadioColumns});', {
-  ...radioLabels, ...sourceNames, node: detailNode, valueNode: value => value,
+  ...aliasColors, ...radioLabels, ...sourceNames, node: detailNode, valueNode: value => value,
   withDirectListenAction: value => value,
   radioIdentifierText: behavior.radioIdentifierText, groupIdentifierText: behavior.groupIdentifierText,
   aliasLabel: row => row.alias_name || '', rowGroupIdentityKind: () => 'talkgroup',
   specialIdentifierLabel: () => '', sourceNameDisplayMode: () => sourceMode,
   ACCESS_CAPABILITIES: { RADIO: 'radio' }, capabilityAllowed: () => tableNavigationAllowed,
   entityTarget: reference => reference?.identity_key || '',
-  anchor: (label, target) => Object.assign(detailNode('a', '', label), { target })
+  anchor: (label, target) => { const link = detailNode('a'); link.append(label); link.target = target; return link; }
 });
 const sourceAliasColumn = tableCells.channelGroupIdentityColumns().find(column => column.id === 'source');
 const groupAliasColumn = tableCells.channelRadioColumns().find(column => column.id === 'last-talkgroup');
@@ -1041,6 +1047,18 @@ assert.equal(tableCells.radioIdentityValue(namedTableRadio, { alias: '42', talke
 const missingSourceName = sourceAliasColumn.render({ ...lastSourceRow, alias_name: 'Owner group',
   last_source_alias_name: undefined, last_source_talker_alias: undefined, last_source_entity_ref: undefined });
 assert.equal(missingSourceName.textContent, '42', 'A source without metadata cannot borrow its owner’s alias.');
+sourceMode = 'source_alias';
+const familyIn = cell => descendants(cell).find(node => node.dataset.aliasFamily)?.dataset.aliasFamily;
+assert.equal(familyIn(tableCells.radioIdentityValue({ ...namedTableRadio, alias_color: -65536 })), '0');
+assert.equal(familyIn(sourceAliasColumn.render({ ...lastSourceRow, alias_color: -65536,
+  last_source_alias_color: -16776961 })), '8', 'Related source names use their own color.');
+assert.equal(familyIn(sourceAliasColumn.render({ ...lastSourceRow, alias_color: -65536 })), undefined,
+  'A related name without a color cannot inherit the owner’s color.');
+assert.equal(familyIn(groupAliasColumn.render({ ...lastGroupRow, alias_color: -65536,
+  last_talkgroup_alias_color: -16776961 })), '8');
+sourceMode = 'talker_alias';
+assert.equal(familyIn(tableCells.radioIdentityValue({ ...namedTableRadio, alias_color: -65536 })), undefined,
+  'An OTA-only display does not paint a configured name that is hidden.');
 tableNavigationAllowed = false;
 assert.equal(cellTarget(tableCells.radioIdentityValue(namedTableRadio)), undefined,
   'Public cells do not gain detail links when radio navigation is unavailable.');
