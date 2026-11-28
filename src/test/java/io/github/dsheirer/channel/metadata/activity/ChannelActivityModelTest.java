@@ -613,6 +613,62 @@ class ChannelActivityModelTest
     }
 
     @Test
+    void dmrLiveCallsCarryAliasColorsOnBothTimeslotsForConventionalAndTrunkedChannels() throws Exception
+    {
+        AliasListDefinition definition = new AliasListDefinition("DMR County", AliasListFamily.DMR);
+        definition.setId(1);
+        Alias radio = alias("Unit 9001", 11, definition, new Radio(Protocol.DMR, 9001));
+        Alias talkgroup = alias("Dispatch", 12, definition, new Talkgroup(Protocol.DMR, 4400));
+        radio.setColor(0xffff0000);
+        talkgroup.setColor(0xff0000ff);
+        AliasModel aliases = new AliasModel();
+        aliases.replaceCommittedConfiguration(List.of(definition), List.of(radio, talkgroup));
+        for(boolean trunked : new boolean[] {false, true})
+        {
+            try(ChannelActivityModel model = new ChannelActivityModel(aliases, new NowPlayingPreference(type -> {})))
+            {
+                Channel channel = trunkedChannel("DMR repeater", "DMR County", "Hill",
+                    trunked ? trunkedDmrConfig() : new DecodeConfigDMR(), 451_012_500L);
+                channel.setAliasListId(definition.getId());
+                channel.setAliasListName(definition.getName());
+                for(int timeslot : new int[] {1, 2})
+                {
+                    var source = io.github.dsheirer.module.decode.dmr.identifier.DMRRadio.createFrom(9001);
+                    var target = new io.github.dsheirer.module.decode.dmr.identifier.DMRTalkgroup(4400);
+                    ChannelMetadata metadata = new ChannelMetadata(aliases, timeslot);
+                    run(model, () -> {
+                        if(trunked)
+                        {
+                            model.trunkedTrafficEvent(channel, null,
+                                new DMRAbsoluteChannel(12, timeslot, 451_012_500L, 0), timeslot,
+                                new IdentifierCollection(List.of(source, target)), DecodeEventType.CALL_GROUP,
+                                451_012_500L);
+                        }
+                        else
+                        {
+                            model.channelStarted(channel, List.of(metadata));
+                            metadata.receive(new IdentifierUpdateNotification(source, Operation.ADD, timeslot));
+                            model.updated(metadata, io.github.dsheirer.channel.metadata.ChannelMetadataField.USER_FROM);
+                            metadata.receive(new IdentifierUpdateNotification(target, Operation.ADD, timeslot));
+                            model.updated(metadata, io.github.dsheirer.channel.metadata.ChannelMetadataField.USER_TO);
+                            metadata.receive(new IdentifierUpdateNotification(ChannelStateIdentifier.CALL, Operation.ADD, timeslot));
+                            model.updated(metadata, io.github.dsheirer.channel.metadata.ChannelMetadataField.DECODER_STATE);
+                        }
+                    });
+                    var row = model.getSnapshotSet().tables().stream().flatMap(table -> table.rows().stream())
+                        .filter(value -> "4400".equals(value.targetId()) && value.timeslot() == timeslot)
+                        .findFirst().orElseThrow();
+                    assertEquals("dmr", row.navigation().protocol());
+                    assertEquals("Dispatch", row.targetAlias());
+                    assertEquals(0xff0000ff, row.navigation().targetAliases().getFirst().color());
+                    assertEquals("Unit 9001", row.sourceAlias());
+                    assertEquals(0xffff0000, row.navigation().sourceAliases().getFirst().color());
+                }
+            }
+        }
+    }
+
+    @Test
     void retainsCoherentTrunkedCallDetailsWhenSiteStops() throws Exception
     {
         AliasListDefinition definition = p25AliasList("County", 1);

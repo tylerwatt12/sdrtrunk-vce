@@ -1556,6 +1556,53 @@ class StatsWebCallServiceTest
     }
 
     @Test
+    void publishesDmrAliasColorsForConventionalAndTrunkedCallsOnBothTimeslots() throws Exception
+    {
+        AliasListDefinition definition = new AliasListDefinition("DMR County", AliasListFamily.DMR);
+        definition.setId(10);
+        Alias destination = alias(101, "Dispatch", new Talkgroup(Protocol.DMR, 4400), definition);
+        Alias source = alias(102, "Unit 9001", new Radio(Protocol.DMR, 9001), definition);
+        destination.setColor(0xff0000ff);
+        source.setColor(0xffff0000);
+        AliasList list = new AliasList(definition);
+        list.addAliases(List.of(destination, source));
+        for(var kind : List.of(ChannelConfigurationPolicy.ChannelKind.CONVENTIONAL,
+            ChannelConfigurationPolicy.ChannelKind.TRUNKED))
+        {
+            for(int timeslot : new int[] {1, 2})
+            {
+                IdentifierCollection identifiers = new IdentifierCollection(List.of(
+                    SystemConfigurationIdentifier.create("DMR County"),
+                    FrequencyConfigurationIdentifier.create(451_012_500L),
+                    io.github.dsheirer.module.decode.dmr.identifier.DMRRadio.createFrom(9001),
+                    new DMRTalkgroup(4400)));
+                identifiers.setTimeslot(timeslot);
+                AudioCallId callId = new AudioCallId(1, 2, timeslot);
+                var snapshot = new AudioCallSnapshot(callId, null, list, identifiers, Set.of(),
+                    1_000L, 1_100L, 1, 1L, 1_000L, 1_100L, false, true,
+                    CallEncryptionState.CLEAR, true, null, null, CallLegId.from(callId),
+                    new CallLegSource(DecoderType.DMR, "00000000-0000-0000-0000-000000000737",
+                        "DMR repeater", null, 10, null,
+                        io.github.dsheirer.module.decode.traffic.TrunkedIdentityDomain.STANDARD,
+                        kind, kind == ChannelConfigurationPolicy.ChannelKind.TRUNKED), null);
+                var completed = new CompletedAudioCall(snapshot, call().audioBuffers());
+                try(StatsWebCallService service = started(new StatsWebCallService());
+                    FeedClient client = listen(service, Set.of()))
+                {
+                    service.receive(completed);
+                    Map<String,Object> metadata = client.awaitCall();
+                    assertEquals("DMR", metadata.get("protocol"));
+                    assertEquals(timeslot, metadata.get("timeslot"));
+                    assertEquals("Dispatch", metadata.get("target_alias"));
+                    assertEquals(0xff0000ff, metadata.get("target_alias_color"));
+                    assertEquals("Unit 9001", metadata.get("source_alias"));
+                    assertEquals(0xffff0000, metadata.get("source_alias_color"));
+                }
+            }
+        }
+    }
+
+    @Test
     void boundsEveryMetadataStringWithoutSplittingUnicode()
     {
         String oversized = "x".repeat(StatsWebCallService.MAXIMUM_METADATA_TEXT_CHARACTERS + 100);
