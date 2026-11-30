@@ -25,9 +25,61 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class P25ChannelTest
 {
+    @Test
+    void decoratingKnownSingleSlotBandPreservesCarrierAndExplicitUplink()
+    {
+        APCO25Channel channel = APCO25ExplicitChannel.create(0, 135, 1, 201);
+        channel.setFrequencyBand(new P25FrequencyBand(0, 851_006_250L, -45_000_000L, 6_250L, 12_500, 1));
+        channel.setFrequencyBand(new P25FrequencyBand(1, 806_006_250L, 0, 6_250L, 12_500, 1));
+
+        assertSame(channel, channel.decorateAs(1));
+        APCO25Channel secondSlot = channel.decorateAs(2);
+        assertEquals(851_850_000L, secondSlot.getDownlinkFrequency());
+        assertEquals(807_262_500L, secondSlot.getUplinkFrequency());
+        assertSame(channel, secondSlot);
+    }
+
+    @Test
+    void decoratingTwoSlotBandSelectsEitherSlotOnTheSameCarrier()
+    {
+        for(int channelNumber: new int[]{134, 135})
+        {
+            APCO25Channel channel = APCO25Channel.create(0, channelNumber);
+            P25FrequencyBand band = new P25FrequencyBand(0, 851_000_000L, -45_000_000L,
+                12_500L, 12_500, 2);
+            channel.setFrequencyBand(band);
+
+            for(int timeslot = 1; timeslot <= 2; timeslot++)
+            {
+                APCO25Channel decorated = channel.decorateAs(timeslot);
+                assertEquals(timeslot, decorated.getTimeslot());
+                assertEquals(133 + timeslot, decorated.getValue().getChannelNumber());
+                assertEquals(851_837_500L, decorated.getDownlinkFrequency());
+                assertEquals(806_837_500L, decorated.getUplinkFrequency());
+                assertSame(band, decorated.getValue().getFrequencyBand());
+            }
+        }
+    }
+
+    @Test
+    void decoratingUnknownBandRetainsNumberingForLaterTwoSlotResolution()
+    {
+        APCO25Channel channel = APCO25Channel.create(0, 134);
+        APCO25Channel secondSlot = channel.decorateAs(2);
+
+        assertSame(channel, channel.decorateAs(1));
+        assertEquals(135, secondSlot.getValue().getChannelNumber());
+        assertEquals(0L, secondSlot.getDownlinkFrequency());
+        secondSlot.setFrequencyBand(new P25FrequencyBand(0, 851_000_000L, -45_000_000L,
+            12_500L, 12_500, 2));
+        assertEquals(2, secondSlot.getTimeslot());
+        assertEquals(851_837_500L, secondSlot.getDownlinkFrequency());
+    }
+
     @Test
     void toStringUsesDownlinkLogicalChannelOnly()
     {

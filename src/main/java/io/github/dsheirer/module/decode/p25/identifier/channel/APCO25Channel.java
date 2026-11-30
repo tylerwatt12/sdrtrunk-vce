@@ -115,8 +115,8 @@ public class APCO25Channel extends Identifier<P25Channel> implements IChannelDes
     }
 
     /**
-     * Creates a new APCO-25 identifier with the same frequencyBand, and a different channelNumber representing the
-     * requested timeslot.
+     * Selects the requested timeslot using the band's channel numbering. A known single-slot band retains its
+     * carrier descriptor; callers track the actual timeslot separately.
      * @param requestedTimeslot to decorate as.
      * @return decorated channel.
      */
@@ -128,6 +128,12 @@ public class APCO25Channel extends Identifier<P25Channel> implements IChannelDes
         }
 
         P25Channel existing = getValue();
+
+        //A single-slot band numbers carriers, so the next channel is not another slot on this carrier.
+        if(existing.getFrequencyBand() != null && !existing.isTDMAChannel())
+        {
+            return this;
+        }
 
         int channelNumber = existing.getChannelNumber();
         if(requestedTimeslot == 1)
