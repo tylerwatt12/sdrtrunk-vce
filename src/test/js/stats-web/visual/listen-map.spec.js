@@ -32,7 +32,13 @@ async function openMap(page, allowed = true, mapSnapshot = snapshot, options = {
     await route.fulfill({ contentType: 'image/png', body: icon });
   });
   await page.route('**/api/v1/**', async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
+    // The receiver rejects query parameters before serving bundled map icons.
+    if (pathname.startsWith('/api/v1/listen/map/icons/') && url.search) {
+      await route.fulfill({ status: 400, json: { error: { code: 'unknown_parameter' } } });
+      return;
+    }
     if (pathname === '/api/v1/auth/session') {
       await route.fulfill({ json: { data: { configured: true, authenticated: false,
         capabilities: { 'call-audio': allowed, dashboard: true, radio: options.radio === true } } } });
@@ -46,14 +52,25 @@ async function openMap(page, allowed = true, mapSnapshot = snapshot, options = {
       initialSnapshotReturned = true;
       const response = typeof mapSnapshot === 'function' ? mapSnapshot() : mapSnapshot;
       await route.fulfill({ json: { data: response } });
-    } else if (pathname === '/api/v1/listen/map/icons/fire-truck') {
-      await route.fulfill({ contentType: 'image/png', body: icon });
+    } else if (pathname === '/api/v1/listen/map/icons/fire-truck' ||
+        pathname === '/api/v1/listen/map/icons/no-icon') {
+      const body = pathname.endsWith('/no-icon') ? fs.readFileSync(path.resolve(__dirname,
+        '../../../../../src/main/resources/images/no_icon.png')) : icon;
+      await route.fulfill({ contentType: 'image/png', body });
     } else {
       await route.fulfill({ status: 404, json: { error: { status: 404, message: 'Unavailable' } } });
     }
   });
   await page.goto('/app.html?view=map');
   return tileRequests;
+}
+
+async function expectMapImagesLoaded(page) {
+  for (const selector of ['.listen-map-marker img', '.listen-map-list-item img']) {
+    await expect(page.locator(selector)).toHaveCount(1);
+    await expect.poll(() => page.locator(selector).evaluate(image =>
+      image.complete && image.naturalWidth > 0)).toBe(true);
+  }
 }
 
 function expectBoundedInitialTileRequests(tileRequests) {
@@ -96,7 +113,8 @@ test('public listener sees geographic map, trail, standard icon, and selected de
   await expect(page.getByRole('link', { name: 'Map', exact: true })).toHaveClass(/active/);
   await expect(page.locator('.listen-map-viewport')).toBeVisible();
   await expect(page.locator('.listen-map-marker img')).toHaveAttribute('src',
-    '/api/v1/listen/map/icons/fire-truck?v=2');
+    '/api/v1/listen/map/icons/fire-truck');
+  await expectMapImagesLoaded(page);
   await expect(page.locator('.listen-map-trails path')).toHaveCount(1);
   await expect(page.locator('.listen-map-details')).toContainText('Engine 4');
   await expect(page.locator('.listen-map-list-item .ui-alias-color')).toHaveAttribute('data-alias-family', '0');
@@ -118,6 +136,14 @@ test('public listener sees geographic map, trail, standard icon, and selected de
   await expect(page.getByLabel('Trail length')).toBeVisible();
   await expectFlatFacts(page.locator('.listen-map-facts > .ui-fact'), { padding: '5px 0px', radius: null });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test('map marker and radio list decode the bundled fallback for an invalid icon', async ({ page }) => {
+  await openMap(page, true, { ...snapshot, entities: [{ ...snapshot.entities[0], icon: '../../private' }] });
+  for (const selector of ['.listen-map-marker img', '.listen-map-list-item img']) {
+    await expect(page.locator(selector)).toHaveAttribute('src', '/api/v1/listen/map/icons/no-icon');
+  }
+  await expectMapImagesLoaded(page);
 });
 
 test('roaming Map details keep serving and home systems distinct with the exact hexadecimal identifier',
@@ -148,7 +174,7 @@ test('delayed first locations keep both startup views bounded and unchanged refr
   await page.setViewportSize({ width: 1280, height: 900 });
   const tileRequests = await openMap(page, true, snapshot, { waitForInitialTiles: true });
   await expect(page.locator('.listen-map-marker img')).toHaveAttribute('src',
-    '/api/v1/listen/map/icons/fire-truck?v=2');
+    '/api/v1/listen/map/icons/fire-truck');
   const tileImages = page.locator('.listen-map-tiles img');
   await expect.poll(() => tileImages.evaluateAll(images =>
     images.length > 0 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);

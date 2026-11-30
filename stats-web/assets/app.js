@@ -5290,7 +5290,7 @@ function standardMapIcons() {
 
 function mapIconUrl(slug) {
   const safe = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(slug)) ? slug : 'no-icon';
-  return `/api/v1/listen/map/icons/${encodeURIComponent(safe)}?v=2`;
+  return `/api/v1/listen/map/icons/${encodeURIComponent(safe)}`;
 }
 
 function aliasIconPreview(select) {

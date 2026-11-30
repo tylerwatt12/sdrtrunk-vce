@@ -18,6 +18,13 @@ assert.match(application, /catalog\.get\(name\) \|\| 'no-icon'/,
 
 const functionSource = signature => extractFunctionSource(application, signature);
 
+const { mapIconUrl } = vm.runInNewContext(`${functionSource('function mapIconUrl(slug)')}\n({mapIconUrl});`);
+for (const [slug, expected] of [['police', 'police'], ['no-icon', 'no-icon'], ['../../private', 'no-icon']]) {
+  const url = new URL(mapIconUrl(slug), 'http://localhost');
+  assert.equal(url.pathname, `/api/v1/listen/map/icons/${expected}`);
+  assert.equal(url.search, '', 'Bundled icon requests must honor the receiver no-query contract.');
+}
+
 const context = {
   number: (value) => String(value),
   identifierNumber: (value) => String(value ?? ''),
