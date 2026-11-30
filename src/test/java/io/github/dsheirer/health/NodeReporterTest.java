@@ -212,6 +212,147 @@ public class NodeReporterTest
     }
 
     @Test
+    void a_channel_restart_cannot_shorten_retry_after()
+    {
+        restartDuringFailureWait(NodeReporter.Failure.BUSY, 600.0);
+    }
+
+    @Test
+    void a_channel_restart_cannot_shorten_headerless_backoff()
+    {
+        restartDuringFailureWait(NodeReporter.Failure.BUSY, null);
+    }
+
+    @Test
+    void a_channel_restart_cannot_shorten_an_unreachable_services_next_attempt()
+    {
+        restartDuringFailureWait(NodeReporter.Failure.UNREACHABLE, null);
+    }
+
+    private void restartDuringFailureWait(NodeReporter.Failure failure, Double retryAfterS)
+    {
+        HealthHistory history = new HealthHistory();
+        history.add(snapshot(SINCE, 0));
+        history.add(snapshot(SINCE + 300_000, 300));
+        NodeReporter reporter = new NodeReporter(17);
+        reporter.begin(history.first());
+        reporter.isDue(history.latest());
+        assertNotNull(reporter.window(history));
+        reporter.delivered(300.0, SINCE + 300_000);
+
+        HealthSnapshot attempt = snapshot(SINCE + 600_000, 600);
+        history.add(attempt);
+        assertNotNull(reporter.window(history));
+        long receipt = attempt.timeMs() + 19_000;
+        reporter.failed(attempt, failure, retryAfterS, receipt);
+        long deadline = reporter.getNextAt();
+        assertTrue(deadline > receipt);
+
+        history.add(snapshot(SINCE + 620_000, 620));
+        HealthSnapshot restart = snapshot(SINCE + 630_000, 630);
+        history.add(restart);
+        reporter.restarted(history, restart, true);
+        assertEquals(deadline, reporter.getNextAt(), "restarting cannot cancel the service's existing wait");
+        assertFalse(reporter.isDue(restart));
+        assertFalse(reporter.isDue(snapshot(deadline - 1, 0)));
+
+        for(long time = restart.timeMs() + 10_000; time < deadline; time += 10_000)
+        {
+            history.add(snapshot(time, (time - SINCE) / 1000));
+        }
+        history.add(snapshot(deadline, (deadline - SINCE) / 1000));
+        assertTrue(reporter.isDue(history.latest()), "the protected wait eventually expires");
+        NodeReporter.Window recovered = reporter.window(history);
+        assertNotNull(recovered, "a retained partial report or a fresh bounded window must remain sendable");
+        reporter.delivered(300.0, deadline + 19_000);
+
+        history.add(snapshot(deadline + 30_000, (deadline + 30_000 - SINCE) / 1000));
+        NodeReporter.Window next = reporter.window(history);
+        assertNotNull(next);
+        assertEquals(recovered.now().timeMs(), next.startMs(), "success releases the failed window exactly once");
+        assertFalse(next.gap());
+    }
+
+    @Test
+    void an_expired_partial_report_resumes_with_a_bounded_window_and_gap()
+    {
+        HealthHistory history = new HealthHistory();
+        history.add(snapshot(SINCE, 0));
+        history.add(snapshot(SINCE + 300_000, 300));
+        NodeReporter reporter = new NodeReporter(17);
+        reporter.begin(history.first());
+        reporter.isDue(history.latest());
+        assertNotNull(reporter.window(history));
+        reporter.delivered(300.0, SINCE + 300_000);
+        history.add(snapshot(SINCE + 390_000, 390));
+        HealthSnapshot restart = snapshot(SINCE + 400_000, 400);
+        history.add(restart);
+        reporter.restarted(history, restart, true);
+        assertTrue(reporter.isDue(restart));
+        assertEquals(SINCE + 390_000, reporter.window(history).now().timeMs());
+        reporter.failed(restart, NodeReporter.Failure.BUSY, 3600.0, restart.timeMs() + 5000);
+        long deadline = reporter.getNextAt();
+
+        for(long time = restart.timeMs() + 10_000; time < deadline; time += 10_000)
+        {
+            history.add(snapshot(time, (time - SINCE) / 1000));
+        }
+        history.add(snapshot(deadline, (deadline - SINCE) / 1000));
+        assertTrue(history.atOrAfter(SINCE + 300_000).timeMs() > SINCE + 300_000,
+            "the failed report's baseline has left the half-hour history");
+        assertTrue(reporter.isDue(history.latest()));
+        NodeReporter.Window recovered = reporter.window(history);
+        assertNotNull(recovered, "an old partial endpoint must not stall every later attempt");
+        assertEquals(history.latest().timeMs(), recovered.now().timeMs());
+        assertTrue(recovered.gap());
+        assertTrue(recovered.now().timeMs() - recovered.startMs() > 0);
+        assertTrue(recovered.now().timeMs() - recovered.startMs() <= NodeReporter.MAX_WINDOW_MS);
+        reporter.delivered(300.0, deadline + 19_000);
+
+        long nextDue = reporter.getNextAt();
+        history.add(snapshot(nextDue, (nextDue - SINCE) / 1000));
+        assertTrue(reporter.isDue(history.latest()));
+        NodeReporter.Window next = reporter.window(history);
+        assertNotNull(next);
+        assertEquals(recovered.now().timeMs(), next.startMs());
+        assertFalse(next.gap(), "the successful report acknowledges the gap");
+    }
+
+    @Test
+    void an_old_partial_report_keeps_its_still_reportable_recent_prefix()
+    {
+        HealthHistory history = new HealthHistory();
+        history.add(snapshot(SINCE, 0));
+        history.add(snapshot(SINCE + 300_000, 300));
+        NodeReporter reporter = new NodeReporter(17);
+        reporter.begin(history.first());
+        reporter.isDue(history.latest());
+        assertNotNull(reporter.window(history));
+        reporter.delivered(300.0, SINCE + 300_000);
+        history.add(snapshot(SINCE + 400_000, 400));
+        history.add(snapshot(SINCE + 700_000, 700));
+        HealthSnapshot restart = snapshot(SINCE + 710_000, 710);
+        history.add(restart);
+        reporter.restarted(history, restart, true);
+        assertEquals(SINCE + 700_000, reporter.window(history).now().timeMs());
+        reporter.failed(restart, NodeReporter.Failure.UNREACHABLE, null, restart.timeMs());
+        history.add(snapshot(SINCE + 1_300_000, 1300));
+
+        NodeReporter.Window trimmed = reporter.window(history);
+        assertNotNull(trimmed);
+        assertEquals(SINCE + 400_000, trimmed.startMs(), "the maximum age is measured from the latest snapshot");
+        assertEquals(SINCE + 700_000, trimmed.now().timeMs(), "the usable pre-restart prefix is retained");
+        assertTrue(trimmed.gap(), "only the expired part is omitted");
+        assertEquals(300, trimmed.now().channel(1).good() - trimmed.base().channel(1).good());
+        reporter.delivered(null, history.latest().timeMs());
+        NodeReporter.Window next = reporter.window(history);
+        assertNotNull(next);
+        assertEquals(trimmed.now().timeMs(), next.startMs());
+        assertEquals(history.latest().timeMs(), next.now().timeMs());
+        assertFalse(next.gap());
+    }
+
+    @Test
     void the_service_can_set_the_interval_within_limits()
     {
         NodeReporter reporter = new NodeReporter(9);

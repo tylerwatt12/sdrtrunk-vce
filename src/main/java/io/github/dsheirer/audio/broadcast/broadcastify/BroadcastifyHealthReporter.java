@@ -364,38 +364,20 @@ public class BroadcastifyHealthReporter
                 return;
             }
 
+            //Use the existing fixed routing snapshot for both retained and current channel instances.
+            Predicate<ChannelHealth.ChannelInfo> feedsNode = coverage();
+
             if(mStartedAt != Long.MIN_VALUE)
             {
                 long collectedSince = mStartedAt;
                 for(ChannelHealth.Totals totals: now.channels())
                 {
-                    if(feeds(totals.info())) collectedSince = Math.max(collectedSince, totals.collectionSinceMs());
+                    if(feedsNode.test(totals.info())) collectedSince = Math.max(collectedSince, totals.collectionSinceMs());
                 }
                 reporter.beginCollected(history.atOrAfter(collectedSince));
             }
 
-            //A channel feeding the node started being measured since the last report (restarted, or added).
-            Long deliveredTo = reporter.getDeliveredTo();
-
-            if(deliveredTo != null)
-            {
-                long restartedAt = Long.MIN_VALUE;
-                boolean fresh = true;
-
-                for(ChannelHealth.Totals totals: now.channels())
-                {
-                    if(totals.collecting() && totals.collectionSinceMs() > deliveredTo && feeds(totals.info()))
-                    {
-                        restartedAt = Math.max(restartedAt, totals.collectionSinceMs());
-                        fresh &= totals.collectionEpoch() <= 1;
-                    }
-                }
-
-                if(restartedAt != Long.MIN_VALUE)
-                {
-                    reporter.restarted(history, history.atOrAfter(restartedAt), fresh);
-                }
-            }
+            reporter.restarted(history, feedsNode);
 
             if(reporter.isStopped())
             {
@@ -419,7 +401,7 @@ public class BroadcastifyHealthReporter
 
             for(ChannelHealth.Totals totals: window.now().channels())
             {
-                if(feeds(totals.info()))
+                if(feedsNode.test(totals.info()))
                 {
                     feeding.add(totals.info().channelId());
                 }

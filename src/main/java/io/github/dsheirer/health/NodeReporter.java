@@ -20,6 +20,7 @@
 package io.github.dsheirer.health;
 
 import java.util.Random;
+import java.util.function.Predicate;
 
 /**
  * When one node's health reports go, and what window each covers, as the node health report format sets it:
@@ -84,6 +85,8 @@ public class NodeReporter
     private Long mSlot;
     private Long mNextAt;
     private Long mBackoff;
+    /** A failed send's deadline, which a channel restart must not bring forward. */
+    private Long mWaitUntil;
     private long[] mDeliveredTo;
     private long[] mBuilt;
     private long mSeq;
@@ -166,7 +169,7 @@ public class NodeReporter
      */
     public void restarted(HealthHistory history, HealthSnapshot first, boolean fresh)
     {
-        if(first == null || mDeliveredTo == null || mDeliveredTo[1] != first.sinceMs() ||
+        if(mStopped || first == null || mDeliveredTo == null || mDeliveredTo[1] != first.sinceMs() ||
             first.timeMs() <= mDeliveredTo[0] || first.timeMs() <= mRestartHandled || mFlushTo != null)
         {
             return;
@@ -181,6 +184,7 @@ public class NodeReporter
             mFlushTo = before;
             mResumeAt = resume;
             mNextAt = mNextAt != null ? Math.min(mNextAt, first.timeMs()) : first.timeMs();
+            if(mWaitUntil != null) mNextAt = Math.max(mNextAt, mWaitUntil);
         }
         else if(resume != null)
         {
@@ -189,6 +193,24 @@ public class NodeReporter
         }
 
         mBuilt = null;
+    }
+
+    /** Preserve each captured channel incarnation before proceeding to a later collection restart. */
+    public void restarted(HealthHistory history, Predicate<ChannelHealth.ChannelInfo> feeds)
+    {
+        if(mStopped || mDeliveredTo == null) return;
+        HealthSnapshot latest = history.latest();
+        expireFlush(history, latest);
+
+        while(mFlushTo == null)
+        {
+            HealthHistory.CollectionStart start = history.collectionStartAfter(
+                Math.max(mDeliveredTo[0], mRestartHandled), feeds);
+            if(start == null || start.first().sinceMs() != mDeliveredTo[1]) return;
+            restarted(history, start.first(), start.fresh());
+            expireFlush(history, latest);
+            //A boundary with no reportable prefix is handled too; continue to the next retained boundary.
+        }
     }
 
     /**
@@ -263,6 +285,7 @@ public class NodeReporter
             mFirst = now;
             mFlushTo = null;
             mResumeAt = null;
+            mRestartHandled = Long.MIN_VALUE;
         }
 
         if(mFirst == null)
@@ -284,6 +307,7 @@ public class NodeReporter
             aim(slot, start + FIRST_AFTER_MS);
         }
 
+        if(mWaitUntil != null) mNextAt = Math.max(mNextAt, mWaitUntil);
         return now.timeMs() >= mNextAt;
     }
 
@@ -295,7 +319,10 @@ public class NodeReporter
      */
     public Window window(HealthHistory history)
     {
-        HealthSnapshot now = mFlushTo != null ? mFlushTo : history.latest();
+        HealthSnapshot latest = history.latest();
+        if(latest == null) return null;
+        expireFlush(history, latest);
+        HealthSnapshot now = mFlushTo != null ? mFlushTo : latest;
 
         if(now == null)
         {
@@ -305,7 +332,7 @@ public class NodeReporter
         Long from = mDeliveredTo != null && mDeliveredTo[1] == now.sinceMs() ? mDeliveredTo[0] : null;
         boolean startedLate = from == null && startedLate(history, now);
         boolean collectedFirst = from == null && mCollectionBaseline;
-        long oldest = now.timeMs() - MAX_WINDOW_MS;
+        long oldest = latest.timeMs() - MAX_WINDOW_MS;
         HealthSnapshot base;
         boolean gap;
 
@@ -340,6 +367,21 @@ public class NodeReporter
 
         mBuilt = new long[]{now.timeMs(), now.sinceMs()};
         return new Window(base, now, gap || mCollectionGap, mSeq);
+    }
+
+    /** Drop only prefixes that can no longer fit in the recent window; failure waits remain in effect. */
+    private void expireFlush(HealthHistory history, HealthSnapshot latest)
+    {
+        if(mFlushTo == null || latest == null) return;
+        HealthSnapshot base = mDeliveredTo != null ? history.atOrAfter(mDeliveredTo[0]) : null;
+        if(mDeliveredTo == null || mFlushTo.timeMs() <= latest.timeMs() - MAX_WINDOW_MS ||
+            base == null || base.timeMs() >= mFlushTo.timeMs())
+        {
+            mFlushTo = null;
+            mResumeAt = null;
+            mBuilt = null;
+            mCollectionGap = true;
+        }
     }
 
     /**
@@ -394,6 +436,7 @@ public class NodeReporter
         mBuilt = null;
         mCollectionGap = false;
         mBackoff = null;
+        mWaitUntil = null;
         long end = Math.max(mDeliveredTo[0], completedAt);
 
         boolean interval = nextS != null && Double.isFinite(nextS);
@@ -486,6 +529,11 @@ public class NodeReporter
                 }
             }
             case UNREACHABLE -> advance(responseAt + 1000);
+        }
+
+        if(failure == Failure.BUSY || failure == Failure.UNREACHABLE)
+        {
+            mWaitUntil = mNextAt;
         }
 
         mBuilt = null;
