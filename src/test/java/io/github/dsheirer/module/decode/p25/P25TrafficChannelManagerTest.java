@@ -44,9 +44,11 @@ import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25FullyQual
 import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Conventional;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
+import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25FrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaExplicitTDMADataChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase2.DecodeConfigP25Phase2;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.PushToTalk;
@@ -1635,6 +1637,44 @@ class P25TrafficChannelManagerTest
         assertNotSame(second, trafficTrackers(manager, 2).get(channel.getDownlinkFrequency()));
         assertEquals(18_000L, trafficTrackers(manager, 1).get(channel.getDownlinkFrequency()).getEvent().getTimeStart());
         assertEquals(18_000L, trafficTrackers(manager, 2).get(channel.getDownlinkFrequency()).getEvent().getTimeStart());
+    }
+
+    @Test
+    void motorolaDataAnnouncementKeepsBothSlotEventsOnOneCarrier() throws Exception
+    {
+        Channel parent = new Channel("Control", Channel.ChannelType.STANDARD);
+        DecodeConfigP25Phase2 config = new DecodeConfigP25Phase2();
+        config.setTrafficChannelPoolSize(1);
+        parent.setDecodeConfiguration(config);
+        P25TrafficChannelManager manager = new P25TrafficChannelManager(parent);
+        StartRequestSubscriber subscriber = new StartRequestSubscriber();
+        EventBus eventBus = new EventBus();
+        eventBus.register(subscriber);
+        manager.setInterModuleEventBus(eventBus);
+        //Already-decoded message fields; this fixture does not exercise RF decoding or CRC validation.
+        var announcement = new MotorolaExplicitTDMADataChannelAnnouncement(
+            P25P1DataUnitID.TRUNKING_SIGNALING_BLOCK_1,
+            CorrectedBinaryMessage.loadHex("1690C23F0087FFFF0000"), 0x123, 1_000L);
+        APCO25Channel channel = announcement.getChannel();
+        channel.setFrequencyBand(new P25FrequencyBand(0, 851_006_250L, -45_000_000L,
+            6_250L, 12_500, 1));
+        List<Integer> slots = new java.util.ArrayList<>();
+        List<Long> frequencies = new java.util.ArrayList<>();
+        manager.addDecodeEventListener(event -> {
+            slots.add(event.getTimeslot());
+            frequencies.add(event.getChannelDescriptor().getDownlinkFrequency());
+        });
+
+        manager.processP2DataChannel(channel, 1_000L);
+        manager.processP2DataChannel(channel, 1_100L);
+
+        assertEquals(List.of(1, 2, 1, 2), slots);
+        assertEquals(List.of(851_850_000L, 851_850_000L, 851_850_000L, 851_850_000L), frequencies);
+        assertEquals(1, subscriber.requests.size(), "Both slots allocate the shared carrier only once");
+        assertEquals(java.util.Set.of(851_850_000L), trafficTrackers(manager, 1).keySet());
+        assertEquals(java.util.Set.of(851_850_000L), trafficTrackers(manager, 2).keySet());
+        assertNotSame(trafficTrackers(manager, 1).get(851_850_000L),
+            trafficTrackers(manager, 2).get(851_850_000L));
     }
 
     private static APCO25Channel dataChannel(P25TrafficChannelManager manager)
