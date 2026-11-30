@@ -53,7 +53,9 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -340,6 +342,84 @@ public class BroadcastifyHealthReporterTest
             registry.retire(remote);
             registry.retire(local);
         }
+    }
+
+    @Test
+    void check_preserves_captured_calls_when_two_feeding_channels_are_recreated() throws Exception
+    {
+        NodeReporter schedule = schedule(71);
+        BroadcastifyHealthReporter node = reporter(schedule);
+        node.add(countyCalls(), aliases());
+        var startedAt = BroadcastifyHealthReporter.class.getDeclaredField("mStartedAt");
+        startedAt.setAccessible(true);
+        startedAt.setLong(node, SINCE);
+        ChannelHealth a = reportingSite(9001, DOWNTOWN_CHANNEL, DOWNTOWN, "A", 0);
+        ChannelHealth b = reportingSite(9002, NORTH_CHANNEL, COUNTY, "B", 0);
+        HealthHistory history = new HealthHistory();
+        addSnapshot(history, a, b, SINCE);
+        addSnapshot(history, a, b, SINCE + 600_000);
+        mResponseTime.set(history.latest().timeMs());
+        node.check(history);
+        assertEquals(1, mReceived.size());
+        mReceived.clear();
+
+        a.getCalls().count(CallOutcome.RECORDED);
+        b.getCalls().count(CallOutcome.RECORDED);
+        b.getCalls().count(CallOutcome.RECORDED);
+        addSnapshot(history, a, b, SINCE + 690_000);
+        a = reportingSite(9011, DOWNTOWN_CHANNEL, DOWNTOWN, "A", 700_000);
+        addSnapshot(history, a, b, SINCE + 700_000);
+        a.getCalls().count(CallOutcome.RECORDED);
+        addSnapshot(history, a, b, SINCE + 740_000);
+        b = reportingSite(9012, NORTH_CHANNEL, COUNTY, "B", 750_000);
+        addSnapshot(history, a, b, SINCE + 750_000);
+        mResponseTime.set(history.latest().timeMs());
+
+        //Both replacements occurred before check(). The first report must end before the earlier replacement.
+        node.check(history);
+        assertEquals(1, mReceived.size());
+        assertEquals((SINCE + 690_000) / 1000.0,
+            mReceived.get(0).getAsJsonObject("window").get("end").getAsDouble());
+        node.check(history);
+        assertEquals(2, mReceived.size(), "the second retained boundary must also be processed");
+        assertEquals((SINCE + 740_000) / 1000.0,
+            mReceived.get(1).getAsJsonObject("window").get("end").getAsDouble());
+
+        a.getCalls().count(CallOutcome.RECORDED);
+        b.getCalls().count(CallOutcome.RECORDED);
+        long next = Math.max(SINCE + 750_000, schedule.getNextAt()) + 10_000;
+        addSnapshot(history, a, b, next);
+        mResponseTime.set(next);
+        node.check(history);
+        assertEquals(3, mReceived.size());
+        Map<String, Long> recorded = new HashMap<>();
+        for(JsonObject report: mReceived)
+        {
+            for(var item: report.getAsJsonArray("sites"))
+            {
+                JsonObject site = item.getAsJsonObject();
+                recorded.merge(site.get("name").getAsString(),
+                    site.getAsJsonObject("calls").get("recorded").getAsLong(), Long::sum);
+            }
+        }
+        assertEquals(Map.of("A", 3L, "B", 3L), recorded,
+            "the actual reporting path must send every captured call once");
+    }
+
+    private static ChannelHealth reportingSite(int runtimeId, String savedId, long aliasListId, String name,
+                                               long startOffset)
+    {
+        ChannelHealth health = new ChannelHealth(new ChannelHealth.ChannelInfo(runtimeId, savedId, aliasListId,
+            name, "System", name, "List", "p25", 4800), false);
+        health.setCollecting(true, SINCE + startOffset);
+        health.setCallsCounted();
+        health.started(SINCE + startOffset);
+        return health;
+    }
+
+    private static void addSnapshot(HealthHistory history, ChannelHealth a, ChannelHealth b, long time)
+    {
+        history.add(new HealthSnapshot(time, SINCE, List.of(a.totals(time), b.totals(time)), List.of()));
     }
 
     private static Channel healthChannel(String name, String configurationId, boolean remote)

@@ -20,6 +20,7 @@
 package io.github.dsheirer.health;
 
 import java.util.Random;
+import java.util.function.Predicate;
 
 /**
  * When one node's health reports go, and what window each covers, as the node health report format sets it:
@@ -84,12 +85,20 @@ public class NodeReporter
     private Long mSlot;
     private Long mNextAt;
     private Long mBackoff;
+    /** A failed send's deadline, which a channel restart must not bring forward. */
+    private Long mWaitUntil;
     private long[] mDeliveredTo;
     private long[] mBuilt;
     private long mSeq;
     private volatile boolean mStopped;
     private boolean mCollectionGap;
     private boolean mCollectionBaseline;
+    /** The latest collection restart handled, Unix milliseconds. */
+    private long mRestartHandled = Long.MIN_VALUE;
+    /** A report due now, ending at the last snapshot before a channel's collection restarted. */
+    private HealthSnapshot mFlushTo;
+    /** Where the window after that report starts, with gap, when a channel's time went unmeasured; or null. */
+    private HealthSnapshot mResumeAt;
 
     /**
      * @param key something of the node's own (its ID), to spread nodes that start together
@@ -145,13 +154,71 @@ public class NodeReporter
                 if(mNextAt != null) mNextAt = Math.max(mNextAt, first.timeMs() + FIRST_AFTER_MS);
             }
         }
-        else if(mDeliveredTo[1] == first.sinceMs() && first.timeMs() > mDeliveredTo[0])
+        //After a report, a channel measured afresh is restarted()'s: what was measured before is sent, not dropped.
+    }
+
+    /**
+     * A channel feeding the node started being measured at a snapshot after the last report's end (it restarted, or
+     * was added).  What was measured before is sent now, in a report ending at the snapshot before, rather than
+     * dropped.  The window after it follows on without a gap when the restarted channels are counted from their own
+     * start (fresh); otherwise it starts where they were measured again, with gap.
+     * @param history the snapshots
+     * @param first the snapshot the channels' measurement started at
+     * @param fresh true when every restarted channel's totals count only from its start (a new channel, or a channel
+     *              re-created when it restarted), so none of its time is claimed from before
+     */
+    public void restarted(HealthHistory history, HealthSnapshot first, boolean fresh)
+    {
+        if(mStopped || first == null || mDeliveredTo == null || mDeliveredTo[1] != first.sinceMs() ||
+            first.timeMs() <= mDeliveredTo[0] || first.timeMs() <= mRestartHandled || mFlushTo != null)
         {
-            //A newly observed source/epoch cannot claim the time before its activation as a quiet interval.
-            mDeliveredTo = new long[]{first.timeMs(), first.sinceMs()};
-            mBuilt = null;
+            return;
+        }
+
+        mRestartHandled = first.timeMs();
+        HealthSnapshot before = history.before(first.timeMs());
+        HealthSnapshot resume = fresh ? null : first;
+
+        if(before != null && before.timeMs() > mDeliveredTo[0])
+        {
+            mFlushTo = before;
+            mResumeAt = resume;
+            mNextAt = mNextAt != null ? Math.min(mNextAt, first.timeMs()) : first.timeMs();
+            if(mWaitUntil != null) mNextAt = Math.max(mNextAt, mWaitUntil);
+        }
+        else if(resume != null)
+        {
+            mDeliveredTo = new long[]{resume.timeMs(), resume.sinceMs()};
             mCollectionGap = true;
         }
+
+        mBuilt = null;
+    }
+
+    /** Preserve each captured channel incarnation before proceeding to a later collection restart. */
+    public void restarted(HealthHistory history, Predicate<ChannelHealth.ChannelInfo> feeds)
+    {
+        if(mStopped || mDeliveredTo == null) return;
+        HealthSnapshot latest = history.latest();
+        expireFlush(history, latest);
+
+        while(mFlushTo == null)
+        {
+            HealthHistory.CollectionStart start = history.collectionStartAfter(
+                Math.max(mDeliveredTo[0], mRestartHandled), feeds);
+            if(start == null || start.first().sinceMs() != mDeliveredTo[1]) return;
+            restarted(history, start.first(), start.fresh());
+            expireFlush(history, latest);
+            //A boundary with no reportable prefix is handled too; continue to the next retained boundary.
+        }
+    }
+
+    /**
+     * The end of the last report delivered, Unix milliseconds, or null.
+     */
+    public Long getDeliveredTo()
+    {
+        return mDeliveredTo != null ? mDeliveredTo[0] : null;
     }
 
     /**
@@ -216,6 +283,9 @@ public class NodeReporter
             mDeliveredTo = null;
             mSeq = 0;
             mFirst = now;
+            mFlushTo = null;
+            mResumeAt = null;
+            mRestartHandled = Long.MIN_VALUE;
         }
 
         if(mFirst == null)
@@ -237,6 +307,7 @@ public class NodeReporter
             aim(slot, start + FIRST_AFTER_MS);
         }
 
+        if(mWaitUntil != null) mNextAt = Math.max(mNextAt, mWaitUntil);
         return now.timeMs() >= mNextAt;
     }
 
@@ -248,7 +319,10 @@ public class NodeReporter
      */
     public Window window(HealthHistory history)
     {
-        HealthSnapshot now = history.latest();
+        HealthSnapshot latest = history.latest();
+        if(latest == null) return null;
+        expireFlush(history, latest);
+        HealthSnapshot now = mFlushTo != null ? mFlushTo : latest;
 
         if(now == null)
         {
@@ -258,7 +332,7 @@ public class NodeReporter
         Long from = mDeliveredTo != null && mDeliveredTo[1] == now.sinceMs() ? mDeliveredTo[0] : null;
         boolean startedLate = from == null && startedLate(history, now);
         boolean collectedFirst = from == null && mCollectionBaseline;
-        long oldest = now.timeMs() - MAX_WINDOW_MS;
+        long oldest = latest.timeMs() - MAX_WINDOW_MS;
         HealthSnapshot base;
         boolean gap;
 
@@ -295,6 +369,21 @@ public class NodeReporter
         return new Window(base, now, gap || mCollectionGap, mSeq);
     }
 
+    /** Drop only prefixes that can no longer fit in the recent window; failure waits remain in effect. */
+    private void expireFlush(HealthHistory history, HealthSnapshot latest)
+    {
+        if(mFlushTo == null || latest == null) return;
+        HealthSnapshot base = mDeliveredTo != null ? history.atOrAfter(mDeliveredTo[0]) : null;
+        if(mDeliveredTo == null || mFlushTo.timeMs() <= latest.timeMs() - MAX_WINDOW_MS ||
+            base == null || base.timeMs() >= mFlushTo.timeMs())
+        {
+            mFlushTo = null;
+            mResumeAt = null;
+            mBuilt = null;
+            mCollectionGap = true;
+        }
+    }
+
     /**
      * True when these reports started after the totals' first snapshot: something may have reported before them.
      */
@@ -313,6 +402,14 @@ public class NodeReporter
     {
         mDeliveredTo = new long[]{now.timeMs(), now.sinceMs()};
         mBuilt = null;
+
+        if(flushed())
+        {
+            mCollectionGap = true;
+            aim(mSlot != null ? mSlot : now.timeMs() + mInterval, now.timeMs() + 1000);
+            return;
+        }
+
         mCollectionGap = true;
         advance(now.timeMs() + 1000);
     }
@@ -339,17 +436,52 @@ public class NodeReporter
         mBuilt = null;
         mCollectionGap = false;
         mBackoff = null;
+        mWaitUntil = null;
         long end = Math.max(mDeliveredTo[0], completedAt);
 
-        if(nextS != null && Double.isFinite(nextS))
+        boolean interval = nextS != null && Double.isFinite(nextS);
+
+        if(interval)
         {
             mInterval = Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, (long)(nextS * 1000)));
+        }
+
+        if(flushed())
+        {
+            //Sent between slots, for a restart: the next keeps to the node's slot.
+            aim(mSlot != null ? mSlot : end + mInterval, end + MIN_INTERVAL_MS);
+        }
+        else if(interval)
+        {
             aim(end + mInterval, end + MIN_INTERVAL_MS);
         }
         else
         {
             advance(end + MIN_INTERVAL_MS);
         }
+    }
+
+    /**
+     * After the report sent for a restart: on from its end, or where the restarted channels were measured again.
+     * @return true when the report delivered was one
+     */
+    private boolean flushed()
+    {
+        if(mFlushTo == null || mDeliveredTo[0] != mFlushTo.timeMs())
+        {
+            return false;
+        }
+
+        mFlushTo = null;
+
+        if(mResumeAt != null)
+        {
+            mDeliveredTo = new long[]{mResumeAt.timeMs(), mResumeAt.sinceMs()};
+            mCollectionGap = true;
+            mResumeAt = null;
+        }
+
+        return true;
     }
 
     /**
@@ -386,9 +518,22 @@ public class NodeReporter
                 mSeq++;
                 mCollectionGap = false;
                 mDeliveredTo = mBuilt != null ? mBuilt : new long[]{now.timeMs(), now.sinceMs()};
-                advance(responseAt + 1000);
+
+                if(flushed())
+                {
+                    aim(mSlot != null ? mSlot : responseAt + mInterval, responseAt + MIN_INTERVAL_MS);
+                }
+                else
+                {
+                    advance(responseAt + 1000);
+                }
             }
             case UNREACHABLE -> advance(responseAt + 1000);
+        }
+
+        if(failure == Failure.BUSY || failure == Failure.UNREACHABLE)
+        {
+            mWaitUntil = mNextAt;
         }
 
         mBuilt = null;

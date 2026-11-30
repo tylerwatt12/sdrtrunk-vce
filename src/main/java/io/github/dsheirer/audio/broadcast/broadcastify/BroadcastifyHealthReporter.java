@@ -364,15 +364,20 @@ public class BroadcastifyHealthReporter
                 return;
             }
 
+            //Use the existing fixed routing snapshot for both retained and current channel instances.
+            Predicate<ChannelHealth.ChannelInfo> feedsNode = coverage();
+
             if(mStartedAt != Long.MIN_VALUE)
             {
                 long collectedSince = mStartedAt;
                 for(ChannelHealth.Totals totals: now.channels())
                 {
-                    if(feeds(totals.info())) collectedSince = Math.max(collectedSince, totals.collectionSinceMs());
+                    if(feedsNode.test(totals.info())) collectedSince = Math.max(collectedSince, totals.collectionSinceMs());
                 }
                 reporter.beginCollected(history.atOrAfter(collectedSince));
             }
+
+            reporter.restarted(history, feedsNode);
 
             if(reporter.isStopped())
             {
@@ -396,7 +401,7 @@ public class BroadcastifyHealthReporter
 
             for(ChannelHealth.Totals totals: window.now().channels())
             {
-                if(feeds(totals.info()))
+                if(feedsNode.test(totals.info()))
                 {
                     feeding.add(totals.info().channelId());
                 }

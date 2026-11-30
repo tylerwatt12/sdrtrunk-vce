@@ -21,6 +21,7 @@ package io.github.dsheirer.health;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.Predicate;
 
 /**
  * The snapshots of the last half hour: enough to report any node's window after failed sends, up to the longest
@@ -71,6 +72,57 @@ public class HealthHistory
     public synchronized HealthSnapshot latest()
     {
         return mSnapshots.peekLast();
+    }
+
+    /**
+     * The last snapshot before a time, or null.
+     */
+    public synchronized HealthSnapshot before(long timeMs)
+    {
+        HealthSnapshot last = null;
+
+        for(HealthSnapshot snapshot: mSnapshots)
+        {
+            if(snapshot.timeMs() >= timeMs)
+            {
+                break;
+            }
+
+            last = snapshot;
+        }
+
+        return last;
+    }
+
+    /** The first retained snapshot of a new collection period, and whether its counters started from zero. */
+    public record CollectionStart(HealthSnapshot first, boolean fresh) {}
+
+    /**
+     * Finds the earliest unhandled collection change, including channel instances absent from the latest snapshot.
+     * Changes first observed in the same snapshot are handled together.
+     */
+    public synchronized CollectionStart collectionStartAfter(long timeMs,
+        Predicate<ChannelHealth.ChannelInfo> feeds)
+    {
+        for(HealthSnapshot snapshot: mSnapshots)
+        {
+            if(snapshot.timeMs() <= timeMs || snapshot.sinceMs() != mFirst.sinceMs()) continue;
+            boolean found = false;
+            boolean fresh = true;
+
+            for(ChannelHealth.Totals totals: snapshot.channels())
+            {
+                if(totals.collecting() && totals.collectionSinceMs() > timeMs && feeds.test(totals.info()))
+                {
+                    found = true;
+                    fresh &= totals.collectionEpoch() <= 1;
+                }
+            }
+
+            if(found) return new CollectionStart(snapshot, fresh);
+        }
+
+        return null;
     }
 
     /**
