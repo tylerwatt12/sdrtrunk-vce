@@ -129,6 +129,14 @@ public class APCO25Channel extends Identifier<P25Channel> implements IChannelDes
 
         P25Channel existing = getValue();
 
+        //Only a TDMA identifier numbers its timeslots as adjacent channel numbers.  Motorola announces its TDMA data
+        //channels using an FDMA (single timeslot) identifier, where channel number + 1 is the next 6.25/12.5 kHz
+        //carrier, not the second timeslot of this one.  Both timeslots of such a channel share its frequency.
+        if(existing.getFrequencyBand() != null && !existing.isTDMAChannel())
+        {
+            return this;
+        }
+
         int channelNumber = existing.getChannelNumber();
         if(requestedTimeslot == 1)
         {

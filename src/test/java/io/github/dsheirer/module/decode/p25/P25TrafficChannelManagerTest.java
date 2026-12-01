@@ -1637,6 +1637,35 @@ class P25TrafficChannelManagerTest
         assertEquals(18_000L, trafficTrackers(manager, 2).get(channel.getDownlinkFrequency()).getEvent().getTimeStart());
     }
 
+    @Test
+    void phaseTwoDataOnSingleTimeslotIdentifierKeepsOneFrequencyForBothSlots()
+    {
+        //Motorola announces TDMA data channels with an FDMA identifier: WCN site 7 sends 1690C23F0087FFFF0000
+        //(identifier 0, channel 135) with identifier 0 = 851.00625 MHz + 6.25 kHz.  Both slots are 851.85 MHz; slot 2
+        //must not become channel 136 (851.85625 MHz, an unlicensed neighbouring carrier).
+        Channel parent = new Channel("Control", Channel.ChannelType.STANDARD);
+        DecodeConfigP25Phase2 config = new DecodeConfigP25Phase2();
+        config.setTrafficChannelPoolSize(0);
+        parent.setDecodeConfiguration(config);
+        P25TrafficChannelManager manager = new P25TrafficChannelManager(parent);
+        manager.setInterModuleEventBus(new EventBus());
+        IFrequencyBand band = band(0, 851_006_250L, 6_250L, 1);
+        manager.processFrequencyBand(band);
+        APCO25Channel channel = APCO25Channel.create(0, 135);
+        channel.setFrequencyBand(band);
+        List<Integer> slots = new java.util.ArrayList<>();
+        List<Long> frequencies = new java.util.ArrayList<>();
+        manager.addDecodeEventListener(event -> {
+            slots.add(event.getTimeslot());
+            frequencies.add(event.getChannelDescriptor().getDownlinkFrequency());
+        });
+
+        manager.processP2DataChannel(channel, 1_000L);
+
+        assertEquals(List.of(1, 2), slots);
+        assertEquals(List.of(851_850_000L, 851_850_000L), frequencies);
+    }
+
     private static APCO25Channel dataChannel(P25TrafficChannelManager manager)
     {
         IFrequencyBand band = band(0, 851_000_000L, 12_500L, 2);
