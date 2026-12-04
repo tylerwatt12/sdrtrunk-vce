@@ -60,7 +60,7 @@ public class IPV4Packet extends Packet
         else
         {
             sb.append("IPV4 - INVALID HEADER");
-            sb.append(" HDR:").append(getHeader().getMessage().toHexString());
+
         }
 
         if(hasPayload())
@@ -103,12 +103,14 @@ public class IPV4Packet extends Packet
         {
             if(getHeader().isValid())
             {
-                mPayload = PacketMessageFactory.create(getHeader().getProtocol(), getMessage(),
-                    getOffset() + getHeader().getLength());
+                CorrectedBinaryMessage payload = new CorrectedBinaryMessage(getMessage().getSubMessage(
+                    getOffset() + getHeader().getLength(), getOffset() + getHeader().getTotalLength()));
+                mPayload = getHeader().isFragmented() ? new UnknownPacket(payload, 0, false) :
+                    PacketMessageFactory.create(getHeader().getProtocol(), payload, 0);
             }
             else
             {
-                mPayload = new UnknownPacket(getMessage(), getOffset());
+                mPayload = new UnknownPacket(getMessage(), getOffset(), false);
             }
         }
 
@@ -121,8 +123,11 @@ public class IPV4Packet extends Packet
         if(mIdentifiers == null)
         {
             mIdentifiers = new ArrayList<>();
-            mIdentifiers.add(getHeader().getFromAddress());
-            mIdentifiers.add(getHeader().getToAddress());
+            if(getHeader().isValid())
+            {
+                mIdentifiers.add(getHeader().getFromAddress());
+                mIdentifiers.add(getHeader().getToAddress());
+            }
 
             //Roll up the identifiers from the payload packet
             if(hasPayload())

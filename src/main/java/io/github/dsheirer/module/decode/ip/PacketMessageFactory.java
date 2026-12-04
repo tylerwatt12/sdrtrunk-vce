@@ -137,7 +137,8 @@ public class PacketMessageFactory
             case 4005: //Automatic Registration Service
                 return new ARSPacket(binaryMessage, offset);
             case 4007: //Text Message Service
-                return new TMSPacket(binaryMessage, offset);
+                TMSPacket tms = new TMSPacket(binaryMessage, offset);
+                return tms.getHeader().isValid() ? tms : new UnknownPacket(binaryMessage, offset);
             case 4008: //Telemetry Service
                 break;
             case 4009: //Over The Air Programming (OTAP)

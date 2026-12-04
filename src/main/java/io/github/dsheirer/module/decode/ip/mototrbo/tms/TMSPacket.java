@@ -23,7 +23,6 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.ip.IPacket;
 import io.github.dsheirer.module.decode.ip.Packet;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 
@@ -45,36 +44,48 @@ public class TMSPacket extends Packet
         super(message, offset);
     }
 
+    public enum Type { TEXT, ACKNOWLEDGEMENT, NEGATIVE_ACKNOWLEDGEMENT, UNKNOWN }
+
+    public int getControlByte() { return getHeader().getControlByte(); }
+    public Integer getFirstExtensionByte() { return getHeader().getFirstExtensionByte(); }
+    public Integer getSecondExtensionByte() { return getHeader().getSecondExtensionByte(); }
+    public Type getType() { return getHeader().getType(); }
+    public Integer getSequence() { return getHeader().getSequence(); }
+    public boolean isSequenced() { return getSequence() != null; }
+    public String getAddress() { return getHeader().getAddress(); }
+    public String getSenderAddress() { return getType() == Type.TEXT ? getAddress() : ""; }
+
+    public io.github.dsheirer.module.decode.event.DecodeEventType getEventType()
+    {
+        return switch(getType())
+        {
+            case TEXT -> io.github.dsheirer.module.decode.event.DecodeEventType.TEXT_MESSAGE;
+            case ACKNOWLEDGEMENT -> io.github.dsheirer.module.decode.event.DecodeEventType.ACKNOWLEDGE;
+            case NEGATIVE_ACKNOWLEDGEMENT -> io.github.dsheirer.module.decode.event.DecodeEventType.RESPONSE;
+            case UNKNOWN -> io.github.dsheirer.module.decode.event.DecodeEventType.UDP_PACKET;
+        };
+    }
+
     public String toString()
     {
-        StringBuilder sb = new StringBuilder();
-        sb.append("TEXT MESSAGE: ").append(getTextMessage());
-        return sb.toString();
-    }
-
-    /**
-     * Extracts the text message payload.
-     */
-    public String getTextMessage()
-    {
-        //Payload starts at packet offset, after 32-bit header
-        int byteCount = (getMessage().length() - getOffset() - 32) / 8;
-
-        if(byteCount > 0)
+        String description = switch(getType())
         {
-            byte[] message = new byte[byteCount];
-
-            for(int x = 0; x < byteCount; x++)
-            {
-                message[x] = getMessage().getByte(getOffset() + 32 + (x * 8));
-            }
-
-            //Characters are 16-bit, UTF-16 Little Endian
-            return new String(message, StandardCharsets.UTF_16LE);
-        }
-
-        return "(ERROR-INSUFFICIENT BYTES)";
+            case TEXT -> "TMS TEXT";
+            case ACKNOWLEDGEMENT -> "TMS APPLICATION ACKNOWLEDGEMENT";
+            case NEGATIVE_ACKNOWLEDGEMENT -> "TMS APPLICATION NEGATIVE ACKNOWLEDGEMENT";
+            case UNKNOWN -> "TMS UNRECOGNIZED APPLICATION DATA";
+        };
+        if(!getAddress().isEmpty()) description += " ADDRESS:" + getAddress();
+        if(isSequenced()) description += " SEQUENCE:" + getSequence();
+        if(getControlByte() >= 0) description += String.format(" CONTROL:%02X", getControlByte());
+        if(getFirstExtensionByte() != null) description += String.format(" EXT1:%02X", getFirstExtensionByte());
+        if(getSecondExtensionByte() != null) description += String.format(" EXT2:%02X", getSecondExtensionByte());
+        if(getType() == Type.TEXT) description += " TEXT:" + getTextMessage();
+        return description;
     }
+
+    /** Text is available only for a validated ordinary-text application message. */
+    public String getTextMessage() { return getHeader().getText(); }
 
 
     @Override

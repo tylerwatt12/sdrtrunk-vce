@@ -928,7 +928,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         {
             MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
-            DecodeEvent shortDataEvent = DMRDecodeEvent.builder(DecodeEventType.TEXT_MESSAGE, packet.getTimestamp())
+            DecodeEvent shortDataEvent = DMRDecodeEvent.builder(tms.getEventType(), packet.getTimestamp())
                     .channel(getCurrentChannel())
                     .identifiers(mic)
                     .timeslot(getTimeslot())

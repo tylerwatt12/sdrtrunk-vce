@@ -26,6 +26,7 @@ import io.github.dsheirer.module.decode.ip.Header;
 
 public class UDPHeader extends Header
 {
+    private static final IntField PACKET_LENGTH = IntField.length16(32);
     private static final IntField SOURCE_PORT = IntField.length16(0);
     private static final IntField DESTINATION_PORT = IntField.length16(16);
 
@@ -54,8 +55,17 @@ public class UDPHeader extends Header
 
     private void checkValid()
     {
-        setValid(getMessage().size() >= getOffset() + getLength());
+        if(getOffset() < 0 || getOffset() > getMessage().size() - 64)
+        {
+            setValid(false);
+            return;
+        }
+        int length = getPacketLength();
+        setValid(length >= 64 && length <= getMessage().size() - getOffset());
     }
+
+    /** Declared UDP datagram length in bits, including its header. */
+    public int getPacketLength() { return getMessage().getInt(PACKET_LENGTH, getOffset()) * 8; }
 
     @Override
     public int getLength()

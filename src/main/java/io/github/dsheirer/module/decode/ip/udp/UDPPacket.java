@@ -78,18 +78,16 @@ public class UDPPacket extends Packet
     @Override
     public IPacket getPayload()
     {
-        if(mPayload == null && getHeader().isValid())
+        if(mPayload == null)
         {
             if(getHeader().isValid())
             {
+                CorrectedBinaryMessage payload = new CorrectedBinaryMessage(getMessage().getSubMessage(
+                    getOffset() + getHeader().getLength(), getOffset() + getHeader().getPacketLength()));
                 mPayload = PacketMessageFactory.createUDPPayload(getHeader().getSourcePort(),
-                    getHeader().getDestinationPort(), getMessage(), getOffset() + getHeader().getLength());
+                    getHeader().getDestinationPort(), payload, 0);
             }
-            else
-            {
-                //Set the offset to the message offset plus 64 bits for UDP header
-                mPayload = new UnknownPacket(getMessage(), getOffset() + 64);
-            }
+            else mPayload = new UnknownPacket(getMessage(), getOffset(), false);
         }
 
         return mPayload;
@@ -101,8 +99,11 @@ public class UDPPacket extends Packet
         if(mIdentifiers == null)
         {
             mIdentifiers = new ArrayList<>();
-            mIdentifiers.add(getHeader().getSourcePort());
-            mIdentifiers.add(getHeader().getDestinationPort());
+            if(getHeader().isValid())
+            {
+                mIdentifiers.add(getHeader().getSourcePort());
+                mIdentifiers.add(getHeader().getDestinationPort());
+            }
 
             //Roll up the identifiers from the payload packet
             if(hasPayload())

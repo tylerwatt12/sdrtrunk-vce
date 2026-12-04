@@ -28,16 +28,25 @@ public class UnknownPacket implements IPacket
 {
     private BinaryMessage mMessage;
     private int mOffset;
+    private final boolean mIncludePayload;
 
     public UnknownPacket(BinaryMessage message, int offset)
     {
+        this(message, offset, true);
+    }
+
+    /** Unadmitted containers cannot expose possible credentials through routine packet text. */
+    public UnknownPacket(BinaryMessage message, int offset, boolean includePayload)
+    {
         mMessage = message;
         mOffset = offset;
+        mIncludePayload = includePayload;
     }
 
     @Override
     public String toString()
     {
+        if(!mIncludePayload) return "UNKNOWN PACKET (PAYLOAD OMITTED)";
         StringBuilder sb = new StringBuilder();
         sb.append("UNKNOWN PACKET:");
 

@@ -1,84 +1,126 @@
-/*
- * *****************************************************************************
- * Copyright (C) 2014-2025 Dennis Sheirer
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>
- * ****************************************************************************
- */
-
+/* Copyright (C) 2026 Dennis Sheirer. SPDX-License-Identifier: GPL-3.0-or-later */
 package io.github.dsheirer.module.decode.ip.mototrbo.tms;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.ip.Header;
-import java.util.Collections;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Text Messaging Service (TMS) Header
- *
- * The payload contains 4x bytes of ?UTF-8? values (0-9) indicating the message length followed by UTF-16 Little Endian
- * characters.
+ * Motorola binary-length TMS application profile. Wire provenance: Open25 Go main
+ * 25ec16b5ada6aefcf17ff34f19960bb3c06ba084, independent firmware-derived TMS vectors
+ * (R28.31.00 with R40.05.00 comparison). This does not establish handset display qualification.
+ * Offsets are bits; the supplied message ends at the enclosing UDP payload boundary.
  */
 public class TMSHeader extends Header
 {
-    /**
-     * Constructs a parser for a header contained within a binary message starting at the offset.
-     *
-     * @param message containing the header
-     * @param offset to the header within the message
-     */
+    // Maximum IPv4 UDP payload: 65535 bytes minus the minimum IP and UDP headers.
+    private static final int MAXIMUM_APPLICATION_BYTES = 65_507;
+    private TMSPacket.Type mType = TMSPacket.Type.UNKNOWN;
+    private Integer mSequence;
+    private String mAddress = "";
+    private String mText = "";
+    private int mLength;
+    private int mControlByte = -1;
+    private Integer mFirstExtension;
+    private Integer mSecondExtension;
+
     public TMSHeader(BinaryMessage message, int offset)
     {
         super(message, offset);
+        setValid(false);
+        parse();
     }
 
-    /**
-     * Character count is stored in the first 4x bytes as UTF-8 values.
-     */
-    public int getCharacterCount()
+    private int octet(int index)
     {
-        StringBuilder sb = new StringBuilder();
-        sb.append((char)getMessage().getByte(getOffset() + 0));
-        sb.append((char)getMessage().getByte(getOffset() + 8));
-        sb.append((char)getMessage().getByte(getOffset() + 16));
-        sb.append((char)getMessage().getByte(getOffset() + 24));
+        return Byte.toUnsignedInt(getMessage().getByte(getOffset() + index * 8));
+    }
 
+    private String utf16(int start, int end) throws CharacterCodingException
+    {
+        if((end - start) % 2 != 0) throw new CharacterCodingException();
+        byte[] bytes = new byte[end - start];
+        for(int i = start; i < end; i++) bytes[i - start] = (byte)octet(i);
+        return StandardCharsets.UTF_16LE.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+    }
+
+    private void parse()
+    {
+        if(getOffset() < 0 || getOffset() > getMessage().size()) return;
+        int bits = getMessage().size() - getOffset();
+        if(bits % 8 != 0) return;
+        int bytes = bits / 8;
+        if(bytes < 4 || bytes > MAXIMUM_APPLICATION_BYTES || (octet(0) << 8 | octet(1)) != bytes - 2) return;
+        int control = octet(2);
+        mControlByte = control;
+        int at = 4 + octet(3);
+        if(at > bytes) return;
         try
         {
-            return Integer.parseInt(sb.toString());
+            String address = utf16(4, at);
+            TMSPacket.Type type;
+            Integer sequence = null;
+            String text = "";
+            if((control & 0xDF) == 0xC0)
+            {
+                if(at < bytes) mFirstExtension = octet(at);
+                if(at + 1 < bytes) mSecondExtension = octet(at + 1);
+                // Bit6 of the first extension and encodings other than 4 remain unresolved.
+                if(at + 2 > bytes || (octet(at) & 0xC0) != 0x80 || (octet(at + 1) & 0x9F) != 4) return;
+                sequence = (octet(at) & 31) | (octet(at + 1) & 0x60);
+                at += 2;
+                text = utf16(at, bytes);
+                type = TMSPacket.Type.TEXT;
+            }
+            else if((control & 0x3F) == 0x3F)
+            {
+                type = (control & 0x40) == 0 ? TMSPacket.Type.ACKNOWLEDGEMENT :
+                    TMSPacket.Type.NEGATIVE_ACKNOWLEDGEMENT;
+                if((control & 0x80) != 0)
+                {
+                    if(at >= bytes || (octet(at) & 0x60) != 0) return;
+                    int extension = octet(at++);
+                    mFirstExtension = extension;
+                    sequence = extension & 31;
+                    if((extension & 0x80) != 0)
+                    {
+                        if(at >= bytes || (octet(at) & 0x9F) != 0) return;
+                        mSecondExtension = octet(at);
+                        sequence |= octet(at++);
+                    }
+                }
+                if(at != bytes) return;
+            }
+            else return;
+            mAddress = address;
+            mSequence = sequence;
+            mText = text;
+            mType = type;
+            mLength = at * 8;
+            setValid(true);
         }
-        catch(Exception e)
+        catch(CharacterCodingException ignored)
         {
-            return 0;
+            // Keep malformed or unsupported application bytes in the enclosing unknown-packet diagnostics.
         }
     }
 
-    /**
-     * Length of this header in bits
-     */
-    @Override
-    public int getLength()
-    {
-        return 32;
-    }
-
-    /**
-     * Identifiers for this packet
-     */
-    public List<Identifier> getIdentifiers()
-    {
-        return Collections.emptyList();
-    }
+    /** Raw wire flags are kept without assigning unresolved bit meanings. */
+    public int getControlByte() { return mControlByte; }
+    public Integer getFirstExtensionByte() { return mFirstExtension; }
+    public Integer getSecondExtensionByte() { return mSecondExtension; }
+    public TMSPacket.Type getType() { return mType; }
+    public Integer getSequence() { return mSequence; }
+    public String getAddress() { return mAddress; }
+    public String getText() { return mText; }
+    /** UTF16 code-unit count of decoded text, not the binary application length. */
+    public int getCharacterCount() { return mText.length(); }
+    @Override public int getLength() { return mLength; }
+    public List<Identifier> getIdentifiers() { return List.of(); }
 }

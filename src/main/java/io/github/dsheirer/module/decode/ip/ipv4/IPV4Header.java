@@ -50,26 +50,22 @@ public class IPV4Header extends Header
      */
     private void checkValid()
     {
+        if(getOffset() < 0 || getOffset() > getMessage().size() - 160)
+        {
+            setValid(false);
+            return;
+        }
         int headerLength = getLength();
-
-        if(headerLength < 40)
-        {
-            setValid(false);
-            return;
-        }
-
-        if(getMessage().size() < headerLength + getOffset())
-        {
-            setValid(false);
-            return;
-        }
-
         int totalLength = getTotalLength();
+        setValid(getIPVersion() == 4 && headerLength >= 160 && totalLength >= headerLength &&
+            totalLength <= getMessage().size() - getOffset());
+    }
 
-        if(totalLength < headerLength)
-        {
-            setValid(false);
-        }
+    /** Fragmented IP packets require reassembly before any transport/application parsing. */
+    public boolean isFragmented()
+    {
+        return getMessage().get(getOffset() + 50) ||
+            getMessage().getInt(IntField.range(51, 63), getOffset()) != 0;
     }
 
     @Override
