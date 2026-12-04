@@ -1,7 +1,11 @@
 /* Copyright (C) 2026 Dennis Sheirer. SPDX-License-Identifier: GPL-3.0-or-later */
 package io.github.dsheirer.audio.codec.mbe;
 
+import com.google.common.eventbus.AllowConcurrentEvents;
+import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.alias.AliasList;
+import io.github.dsheirer.audio.call.AudioActivityCallEvent;
+import io.github.dsheirer.audio.call.SourceCallReference;
 import io.github.dsheirer.identifier.IdentifierUpdateListener;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
@@ -13,6 +17,7 @@ import io.github.dsheirer.util.concurrent.BoundedMpscReferenceQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +34,16 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
     private volatile CompletableFuture<Void> mCompletion = CompletableFuture.completedFuture(null);
     private final MutableIdentifierCollection[] mIdentifiers = {
         new MutableIdentifierCollection(0), new MutableIdentifierCollection(1), new MutableIdentifierCollection(2)};
+    private final AtomicReferenceArray<AudioActivityCallEvent> mCallBindings = new AtomicReferenceArray<>(3);
+    private final String[] mWorkerCallReferences = new String[3];
     private boolean mDiscard;
+
+    @Subscribe @AllowConcurrentEvents
+    public void activityCallBound(AudioActivityCallEvent event)
+    {
+        if(event.timeslot() >= 0 && event.timeslot() < mCallBindings.length())
+            mCallBindings.set(event.timeslot(), event);
+    }
 
     public AsyncMbeRecorder(MBECallSequenceRecorder recorder, AliasList aliases, boolean recordAll)
     {
@@ -43,6 +57,7 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
         mRecordAll = recordAll;
         mCapacity = capacity;
         recorder.setIdentifierContext(slot -> mIdentifiers[slot >= 0 && slot < mIdentifiers.length ? slot : 0].copyOf());
+        recorder.setCallReferenceContext(slot -> mWorkerCallReferences[slot]);
         recorder.setRecordingPolicy((sequence, timeslot) -> !mDiscard && (mRecordAll ||
             MbeAliasRecordingPolicy.matches(mAliases, sequence,
                 mIdentifiers[timeslot >= 0 && timeslot < mIdentifiers.length ? timeslot : 0])));
@@ -50,6 +65,7 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
 
     @Override public void reset()
     {
+        for(int slot = 0; slot < mCallBindings.length(); slot++) mCallBindings.set(slot, null);
         Session session = mSession;
         if(session != null)
         {
@@ -78,6 +94,7 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
         if(session != null)
         {
             session.accepting = false;
+            for(int slot = 0; slot < mCallBindings.length(); slot++) mCallBindings.set(slot, null);
             LockSupport.unpark(session.worker);
         }
     }
@@ -104,7 +121,13 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
         {
             if(!session.accepting) return;
             long boundary = session.boundary.get();
-            if(!session.queue.offer(new Captured(message, boundary))) session.boundary.incrementAndGet();
+            int slot = message instanceof IMessage decoded ? decoded.getTimeslot() :
+                ((IdentifierUpdateNotification)message).getTimeslot();
+            AudioActivityCallEvent binding = slot >= 0 && slot < mCallBindings.length() ? mCallBindings.get(slot) : null;
+            // Snapshot provenance on ingress: a completed prior call must not label later unbound frames.
+            String token = binding != null && (binding.attribution() == null || !binding.attribution().isComplete()) ?
+                binding.token() : null;
+            if(!session.queue.offer(new Captured(message, boundary, token))) session.boundary.incrementAndGet();
             LockSupport.unpark(session.worker);
         }
         finally { session.producers.decrementAndGet(); }
@@ -118,6 +141,7 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
             previous.join();
             mRecorder.reset();
             for(var identifiers: mIdentifiers) identifiers.clear();
+            java.util.Arrays.fill(mWorkerCallReferences, null);
             mRecorder.start();
             long boundary = session.boundary.get();
             while(true)
@@ -149,7 +173,13 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
                 }
                 try
                 {
-                    if(captured.value() instanceof IMessage message) mRecorder.receive(message);
+                    if(captured.value() instanceof IMessage message)
+                    {
+                        int slot = message.getTimeslot();
+                        if(slot >= 0 && slot < mWorkerCallReferences.length)
+                            mWorkerCallReferences[slot] = SourceCallReference.fromToken(captured.callToken());
+                        mRecorder.receive(message);
+                    }
                     else if(captured.value() instanceof IdentifierUpdateNotification update)
                     {
                         int slot = update.getTimeslot();
@@ -182,9 +212,10 @@ public final class AsyncMbeRecorder extends Module implements IMessageListener, 
         try { mRecorder.stop(); mRecorder.reset(); }
         finally { mDiscard = false; }
         for(var identifiers: mIdentifiers) identifiers.clear();
+        java.util.Arrays.fill(mWorkerCallReferences, null);
     }
 
-    private record Captured(Object value, long boundary) {}
+    private record Captured(Object value, long boundary, String callToken) {}
     private static final class Session
     {
         private final BoundedMpscReferenceQueue<Captured> queue;

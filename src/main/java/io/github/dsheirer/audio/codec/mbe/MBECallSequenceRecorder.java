@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Date;
 
 /**
@@ -78,10 +79,16 @@ public abstract class MBECallSequenceRecorder extends Module implements IMessage
     public void setIdentifierContext(java.util.function.IntFunction<io.github.dsheirer.identifier.IdentifierCollection> context)
     { mIdentifierContext = java.util.Objects.requireNonNull(context); }
 
+    private java.util.function.IntFunction<String> mCallReferenceContext = slot -> null;
+
+    public void setCallReferenceContext(java.util.function.IntFunction<String> context)
+    { mCallReferenceContext = java.util.Objects.requireNonNull(context); }
+
     protected MBECallSequence newCallSequence(String protocol, int timeslot)
     {
         MBECallSequence sequence = new MBECallSequence(protocol);
         sequence.setRecordingIdentifiers(mIdentifierContext.apply(timeslot));
+        sequence.setRecordingReferenceSupplier(() -> mCallReferenceContext.apply(timeslot));
         return sequence;
     }
 
@@ -153,21 +160,35 @@ public abstract class MBECallSequenceRecorder extends Module implements IMessage
                 sb.append("_encrypted");
             }
 
+            if(sequence.getRecordingCallReference() != null)
+                sb.append("_call-").append(sequence.getRecordingCallReference());
             sb.append(".mbe");
 
             Path recordingDirectory = mUserPreferences.getDirectoryPreference().getDirectoryRecording();
             Path filePath = recordingDirectory.resolve(sb.toString());
 
+            Path temporary = null;
             try
             {
-                OutputStream outputStream = Files.newOutputStream(filePath);
-                ObjectMapper mapper = new ObjectMapper();
-                mapper.writerWithDefaultPrettyPrinter().writeValue(outputStream, sequence);
-                outputStream.close();
+                temporary = Files.createTempFile(recordingDirectory, ".mbe-", ".tmp");
+                try(OutputStream outputStream = Files.newOutputStream(temporary))
+                {
+                    new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(outputStream, sequence);
+                }
+                // No non-atomic fallback: a watcher must never see a partially written .mbe file.
+                Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE);
             }
             catch(IOException ioe)
             {
-                mLog.error("Couldn't write MBE call sequence to path [" + filePath.toString() + "]", ioe);
+                mLog.error("Couldn't write MBE call sequence to path [" + filePath + "]", ioe);
+            }
+            finally
+            {
+                if(temporary != null)
+                {
+                    try { Files.deleteIfExists(temporary); }
+                    catch(IOException ioe) { mLog.warn("Couldn't remove incomplete MBE recording", ioe); }
+                }
             }
         }
     }

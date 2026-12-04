@@ -48,6 +48,15 @@ public class MBECallSequence
     public void setRecordingIdentifiers(io.github.dsheirer.identifier.IdentifierCollection identifiers)
     { mRecordingIdentifiers = identifiers; }
 
+    private java.util.function.Supplier<String> mRecordingReferenceSupplier;
+    private String mRecordingCallReference;
+
+    @JsonIgnore
+    public String getRecordingCallReference() { return mRecordingCallReference; }
+    @JsonIgnore
+    public void setRecordingReferenceSupplier(java.util.function.Supplier<String> supplier)
+    { mRecordingReferenceSupplier = supplier; }
+
     private String mProtocol;
     private String mCodec;
     private String mFromIdentifier;
@@ -321,6 +330,17 @@ public class MBECallSequence
      */
     public void add(VoiceFrame voiceFrame)
     {
+        if(mRecordingReferenceSupplier != null)
+        {
+            String reference = mRecordingReferenceSupplier.get();
+            if(mVoiceFrames.isEmpty()) mRecordingCallReference = reference;
+            else if(!java.util.Objects.equals(mRecordingCallReference, reference))
+            {
+                // An interrupted or mixed sequence must not claim one call's identity.
+                mRecordingCallReference = null;
+                mRecordingReferenceSupplier = null;
+            }
+        }
         mVoiceFrames.add(voiceFrame);
     }
 

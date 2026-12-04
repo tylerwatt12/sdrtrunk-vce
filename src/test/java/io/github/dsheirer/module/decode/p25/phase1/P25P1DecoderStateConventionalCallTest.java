@@ -83,6 +83,52 @@ import org.junit.jupiter.api.Test;
 class P25P1DecoderStateConventionalCallTest
 {
     @Test
+    void mbeFilenameUsesTheSameProducerReferenceAsTheCompletedAudioCall(
+        @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception
+    {
+        try(Pipeline pipeline = new Pipeline(true))
+        {
+            var preferences = new UserPreferences()
+            {
+                @Override public io.github.dsheirer.preference.directory.DirectoryPreference getDirectoryPreference()
+                {
+                    return new io.github.dsheirer.preference.directory.DirectoryPreference(type -> {})
+                    { @Override public java.nio.file.Path getDirectoryRecording() { return directory; } };
+                }
+            };
+            var written = new java.util.concurrent.CountDownLatch(1);
+            var recorder = new io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder(
+                preferences, 851_012_500L, "Test", "Test")
+            {
+                @Override protected void writeCallSequence(io.github.dsheirer.audio.codec.mbe.MBECallSequence sequence,
+                                                            String tag, int slot)
+                { super.writeCallSequence(sequence, tag, slot); written.countDown(); }
+            };
+            var async = new io.github.dsheirer.audio.codec.mbe.AsyncMbeRecorder(recorder, null, true);
+            async.setInterModuleEventBus(pipeline.bus); async.start();
+            try
+            {
+                grant(pipeline.manager, 101);
+                for(IMessage message: List.of(header(1_000L), voice(1_180L, 101), terminator(1_400L)))
+                { pipeline.receive(message); async.getMessageListener().receive(message); }
+                async.stop(); // Drain and close the codec sequence after the physical call ends.
+                assertEquals(1, pipeline.completed().size());
+                String reference = io.github.dsheirer.audio.call.SourceCallReference.fromToken(
+                    pipeline.completed().getFirst().snapshot().activityCallToken());
+                assertTrue(written.await(3, java.util.concurrent.TimeUnit.SECONDS));
+                try(var files = java.nio.file.Files.list(directory))
+                {
+                    var paths = files.toList(); assertEquals(1, paths.size());
+                    assertTrue(paths.getFirst().getFileName().toString().endsWith("_call-" + reference + ".mbe"));
+                    var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(paths.getFirst().toFile());
+                    assertEquals(9, json.path("frames").size());
+                }
+            }
+            finally { async.stop(); async.setInterModuleEventBus(null); }
+        }
+    }
+
+    @Test
     void freshClearHeaderOverridesContradictoryLcAfterTalkgroupReuse()
     {
         try(Pipeline pipeline = new Pipeline())
@@ -891,6 +937,7 @@ class P25P1DecoderStateConventionalCallTest
         private final boolean mHasCodec;
         private final P25TrafficChannelManager manager = controlManager();
         private final Attributions attributions = new Attributions();
+        private final EventBus bus = new EventBus();
         private final List<AudioCallEvent> audioEvents = new CopyOnWriteArrayList<>();
         private final P25P1DecoderState state;
         private final P25P1AudioModule audio = new P25P1AudioModule(new UserPreferences(), AliasList.empty("test"))
@@ -911,7 +958,6 @@ class P25P1DecoderStateConventionalCallTest
             traffic.setDecodeConfiguration(new DecodeConfigP25Phase1());
             state = new P25P1DecoderState(traffic, manager);
             state.setCurrentFrequency(851_012_500L);
-            EventBus bus = new EventBus();
             bus.register(attributions);
             state.setInterModuleEventBus(bus);
             audio.setInterModuleEventBus(bus);

@@ -31,6 +31,20 @@ Codec assembly and file writing run on a background worker. If its bounded queue
 the interrupted sequence is discarded rather than joining frames across missing data. Recording never waits for
 storage on the decoder callback.
 
+## Completed files and call references
+
+Files are written under a temporary `.tmp` name in the recording directory, then atomically renamed to `.mbe`
+after the file is closed. Folder watchers should process only `.mbe` files. A failed write is cleaned up; if the
+filesystem cannot perform an atomic rename, the recording is not published. A process crash can leave a `.tmp`
+file, which watchers should ignore.
+
+When an exact source-call reference is available for every frame, the filename ends with
+`_call-<UUID>.mbe`. This is the same source-call UUID retained with managed audio recordings, not their numeric
+recording ID. Several recorded pieces can share a source-call reference. Unknown provenance, or a sequence that
+crosses different call references, keeps the previous filename without this suffix. VCE does not guess a match from
+timestamps, frequency or talkgroup IDs. No call reference is added to the JSON; the contents and format version remain
+unchanged. This does not add a download endpoint or change the calls feeds.
+
 ## Format Principles
 
 An `.mbe` file contains one JSON object representing one call sequence. Its `frames` array is chronological and
