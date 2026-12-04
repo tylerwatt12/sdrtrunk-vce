@@ -92,6 +92,8 @@ public final class AliasConfigurationEquality
             Objects.equals(first.getGroup(), second.getGroup()) && first.getColor() == second.getColor() &&
             Objects.equals(first.getIconName(), second.getIconName()) &&
             first.isRecordable() == second.isRecordable() &&
+            first.isRecordMbe() == second.isRecordMbe() &&
+            first.isTranscribeRecordings() == second.isTranscribeRecordings() &&
             Objects.equals(streamAs(first), streamAs(second)) &&
             sameRoutes(first.getBroadcastChannels(), second.getBroadcastChannels()) &&
             sameMatcher(first.getMatchIdentifier(), second.getMatchIdentifier());

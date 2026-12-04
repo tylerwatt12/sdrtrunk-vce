@@ -346,6 +346,11 @@ public final class ManagedRecordingCatalogMigrator
                         // Preserve every recording and relationship. No historical quality is inferred or backfilled.
                         appendVoiceQualityColumns(connection);
                     }
+                    case 12 ->
+                    {
+                        // Widen the status domain without scanning or changing retained recordings.
+                        widenTranscriptionStatusConstraint(connection);
+                    }
                     default -> throw new SQLException("No adjacent managed recordings migration from format " + version);
                 }
                 stamp(statement, ++version);
@@ -403,6 +408,22 @@ public final class ManagedRecordingCatalogMigrator
         replaceTableDefinition(connection, "recording_call", previous, current, columns);
     }
 
+    static void widenTranscriptionStatusConstraint(Connection connection) throws SQLException
+    {
+        ManagedRecordingSchema.validate(connection, 12);
+        var source = ManagedRecordingSchema.ddlForFormat(12);
+        var target = ManagedRecordingSchema.ddlForFormat(13);
+        String table = "recording_call";
+        String previous = source.get(table);
+        String current = target.get(table);
+        var expected = new java.util.LinkedHashMap<>(source);
+        expected.put(table, previous.replace("transcription_status IN('pending','complete','failed')",
+            "transcription_status IN('pending','complete','failed','skipped')"));
+        if(!expected.equals(target))
+            throw new SQLException("Transcription status update changes more than the admitted CHECK widening");
+        replaceUnchangedLayoutDefinition(connection, table, previous, current);
+    }
+
     /** Only these two frozen steps widen tone CHECKs; no stored value or physical field changes. */
     static void widenToneMethodConstraint(Connection connection, int sourceFormat) throws SQLException
     {
@@ -424,6 +445,12 @@ public final class ManagedRecordingCatalogMigrator
         expected.put(table, widened);
         if(!expected.equals(target))
             throw new SQLException("Managed recordings tone update changes more than the admitted CHECK widening");
+        replaceUnchangedLayoutDefinition(connection, table, previous, current);
+    }
+
+    private static void replaceUnchangedLayoutDefinition(Connection connection, String table, String previous,
+                                                          String current) throws SQLException
+    {
         List<String> columns;
         // SQLite parses both frozen definitions on empty tables. Exact CHECK widening admits every old row;
         // identical physical fields, defaults and STRICT declaration keep all parent and child b-trees intact.
@@ -435,7 +462,7 @@ public final class ManagedRecordingCatalogMigrator
             statement.execute("DROP TABLE " + table);
             statement.execute(current);
             if(!columns.equals(tableColumns(validation, table)))
-                throw new SQLException("Managed recordings tone update changes the physical column layout");
+                throw new SQLException("Managed recordings CHECK widening changes the physical column layout");
         }
         replaceTableDefinition(connection, table, previous, current, columns);
     }
@@ -449,7 +476,7 @@ public final class ManagedRecordingCatalogMigrator
         int version = pragmaInt(connection, "schema_version");
         if(version < 0 || version == Integer.MAX_VALUE || pragmaInt(connection, "writable_schema") != 0)
             throw new SQLException("Managed recordings update cannot advance the SQLite schema version");
-        // Missing status reads its valid pending default, quality reads NULL; tone changes widen known CHECK domains.
+        // Missing status reads pending, quality reads NULL; CHECK widening admits every previous value.
         // No retained row needs inspection or rewriting in either admitted operation.
         try(var statement = connection.createStatement())
         {

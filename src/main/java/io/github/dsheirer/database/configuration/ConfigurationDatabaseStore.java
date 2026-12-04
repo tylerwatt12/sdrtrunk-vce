@@ -120,12 +120,12 @@ public class ConfigurationDatabaseStore
         return loadLegacyChannels(connection, 62);
     }
 
-    /** Frozen pre-77 contract used only to validate an exactly admitted restored legacy backup. */
+    /** Reads exactly admitted restored legacy formats without assuming newer configuration fields. */
     ChannelAndBroadcastConfiguration loadRestoredLegacyConfiguration(Connection connection, int version)
         throws SQLException, IOException
     {
-        if(version < 45 || version > 78)
-            throw new SQLException("Restored legacy configuration requires a supported format from 45 through 78");
+        if(version < 45 || version >= io.github.dsheirer.database.upgrade.DatabaseFormatCatalog.CURRENT_VERSION)
+            throw new SQLException("Restored legacy configuration requires a registered older format from 45 onward");
         var admitted = io.github.dsheirer.database.upgrade.DatabaseFormatCatalog.inspect(connection);
         if(admitted.version() != version || (version >= 63) !=
             io.github.dsheirer.database.ConfigurationHistoryDatabase.isPairedConfiguration(connection))

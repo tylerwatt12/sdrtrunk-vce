@@ -136,7 +136,7 @@ final class AliasTransferExport
         Map<String,String> row = new LinkedHashMap<>();
         AliasTransferCsv.HEADERS.forEach(header -> row.put(header, ""));
         String matcherType = text(source.get("matcher_type"));
-        row.put("format_version", "3");
+        row.put("format_version", "4");
         row.put("alias_list", text(source.get("alias_list_name")));
         row.put("name", text(source.get("name")));
         row.put("description", text(source.get("description")));
@@ -158,6 +158,8 @@ final class AliasTransferExport
         row.put("home_system_id", hexadecimal(source.get("home_system_id"), 3));
         row.put("subscriber_id", integer(source.get("subscriber_id")));
         row.put("record_enabled", bool(source.get("record_enabled")));
+        row.put("record_mbe", bool(source.get("record_mbe")));
+        row.put("transcribe_recordings", bool(source.get("transcribe_recordings")));
         row.put("scan_lists", jsonNames(source.get("scan_lists"), "scan_lists"));
         row.put("streaming_destinations", jsonNames(source.get("broadcast_channels"),
             "broadcast_channels"));

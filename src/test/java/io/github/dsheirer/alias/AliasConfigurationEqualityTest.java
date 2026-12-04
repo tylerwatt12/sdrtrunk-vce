@@ -25,6 +25,7 @@ class AliasConfigurationEqualityTest
         Alias source = alias();
         List<Consumer<Alias>> changes = List.of(a -> a.setName("New name"),
             a -> a.setAliasListId(2), a -> a.setDescription("Description"), a -> a.setGroup("Group"),
+            a -> a.setRecordMbe(true), a -> a.setTranscribeRecordings(false),
             a -> a.setColor(42), a -> a.setIconName("Icon"), a -> a.setRecordable(true),
             a -> a.setStreamTalkgroupAlias(new StreamAsTalkgroup(101)),
             a -> a.addBroadcastChannel(new BroadcastChannel("00000000-0000-0000-0000-000000000002", "Feed")),

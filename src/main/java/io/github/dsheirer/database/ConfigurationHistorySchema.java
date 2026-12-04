@@ -53,6 +53,7 @@ public final class ConfigurationHistorySchema
     {
         createConfigurationBase(connection, true);
         addAudioOrderPreference(connection, "main");
+        addAliasRecordingOptions(connection, "main");
     }
 
     /** Frozen pre-77 configuration creator used by the adjacent configuration/history split. */
@@ -86,6 +87,18 @@ public final class ConfigurationHistorySchema
     }
 
     /** Adds only a bounded configuration field; no receiver-history table or index is visited. */
+    public static void addAliasRecordingOptions(Connection connection, String schema) throws SQLException
+    {
+        if(!Set.of("main", "configuration").contains(schema)) throw new SQLException("Invalid configuration owner");
+        try(Statement statement = connection.createStatement())
+        {
+            statement.execute("ALTER TABLE " + schema + ".alias ADD COLUMN record_mbe INTEGER NOT NULL DEFAULT 0 " +
+                "CHECK(typeof(record_mbe)='integer' AND record_mbe IN(0,1))");
+            statement.execute("ALTER TABLE " + schema + ".alias ADD COLUMN transcribe_recordings INTEGER NOT NULL DEFAULT 1 " +
+                "CHECK(typeof(transcribe_recordings)='integer' AND transcribe_recordings IN(0,1))");
+        }
+    }
+
     public static void addAudioOrderPreference(Connection connection, String schema) throws SQLException
     {
         if(!Set.of("main", "configuration").contains(schema)) throw new SQLException("Unknown configuration schema");

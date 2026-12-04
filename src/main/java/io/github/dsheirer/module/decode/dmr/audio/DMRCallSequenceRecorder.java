@@ -56,8 +56,8 @@ import java.util.List;
 public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
 {
     public static final String PROTOCOL = "DMR";
-    private TimeslotProcessor mTimeslotProcessor1 = new TimeslotProcessor();
-    private TimeslotProcessor mTimeslotProcessor2 = new TimeslotProcessor();
+    private TimeslotProcessor mTimeslotProcessor1 = new TimeslotProcessor(1);
+    private TimeslotProcessor mTimeslotProcessor2 = new TimeslotProcessor(2);
 
     /**
      * Constructs a DMR MBE call sequence recorder.
@@ -109,6 +109,8 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
      */
     private class TimeslotProcessor implements Listener<DMRMessage>
     {
+        private final int mTimeslot;
+        private TimeslotProcessor(int timeslot) { mTimeslot = timeslot; }
         private MBECallSequence mCallSequence;
         private Identifier mFromIdentifier;
         private Identifier mToIdentifier;
@@ -125,7 +127,7 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
         {
             if(mCallSequence != null)
             {
-                writeCallSequence(mCallSequence);
+                writeCallSequence(mCallSequence, null, mTimeslot);
             }
 
             mCallSequence = null;
@@ -192,7 +194,7 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
         {
             if(mCallSequence == null)
             {
-                mCallSequence = new MBECallSequence(PROTOCOL);
+                mCallSequence = newCallSequence(PROTOCOL, mTimeslot);
                 mCallSequence.setFromIdentifier(mFromIdentifier);
                 mCallSequence.setToIdentifier(mToIdentifier);
                 mCallSequence.setCallType(mCallType);

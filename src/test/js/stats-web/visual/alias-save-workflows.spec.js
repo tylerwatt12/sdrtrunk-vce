@@ -116,3 +116,58 @@ for (const editing of [false, true]) {
   });
 }
 }
+
+for (const width of [1280, 390]) {
+  test(`Alias codec recording and transcription remain independent and survive failed saves at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { dialog, writes, pending } = await openAliasForm(page, true);
+    await dialog.getByRole('tab', { name: 'Call Handling', exact: true }).click();
+    const mbe = dialog.locator('input[name="recordMbe"]');
+    const transcribe = dialog.locator('input[name="transcribeRecordings"]');
+    const audio = dialog.locator('input[name="recordable"]');
+    await expect(mbe).not.toBeChecked();
+    await expect(transcribe).toBeChecked();
+    await mbe.locator('..').locator('.ui-toggle-track').click();
+    await transcribe.locator('..').locator('.ui-toggle-track').click();
+    await expect(audio).toBeChecked();
+    const save = dialog.getByRole('button', { name: 'Save Changes', exact: true });
+    await save.click();
+    await expect.poll(() => pending.length).toBe(1);
+    expect(writes[0].body.alias).toMatchObject({ recordable: true, record_mbe: true, transcribe_recordings: false });
+    await pending.shift()(503);
+    await expect(mbe).toBeChecked();
+    await expect(transcribe).not.toBeChecked();
+    await save.click(); await expect.poll(() => pending.length).toBe(1);
+    await pending.shift()(200);
+    await expect(dialog).toHaveCount(0);
+    await page.locator('.alias-detail-link[data-alias-id="101"]:visible').first().click();
+    const reopened = page.getByRole('dialog', { name: 'Edit Dispatch', exact: true });
+    await reopened.getByRole('tab', { name: 'Call Handling', exact: true }).click();
+    await expect(reopened.locator('input[name="recordMbe"]')).toBeChecked();
+    await expect(reopened.locator('input[name="transcribeRecordings"]')).not.toBeChecked();
+    await reopened.screenshot({ path: `build/alias-recording-options-${width}.png` });
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`Alias bulk codec and transcription actions send independent choices at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { dialog, writes, pending } = await openAliasForm(page, true);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    for (const [label, field, enabled] of [['Codec frames', 'record_mbe', true], ['Transcribe', 'transcribe_recordings', false]]) {
+      await page.getByRole('checkbox', { name: 'Select Dispatch', exact: true }).check();
+      await page.locator('.alias-bulk-bar:visible').getByRole('button', { name: label, exact: true }).click();
+      const bulk = page.getByRole('dialog', { name: 'Bulk · 1 alias', exact: true });
+      await bulk.getByRole('button', { name: enabled ? 'Enable' : 'Disable', exact: true }).click();
+      await bulk.getByRole('button', { name: 'Apply Change', exact: true }).click();
+      await expect.poll(() => pending.length).toBe(1);
+      const payload = writes.at(-1).body;
+      expect(payload.alias_ids).toEqual([101]);
+      expect(payload[field]).toBe(enabled);
+      expect(payload).not.toHaveProperty(field === 'record_mbe' ? 'transcribe_recordings' : 'record_mbe');
+      expect(payload).not.toHaveProperty('recordable');
+      await pending.shift()(200);
+      await expect(bulk).toHaveCount(0);
+    }
+  });
+}

@@ -18,6 +18,24 @@ Alias files do not include channels, activity, counters, credentials, or Call Ha
 Alias List explicitly when importing. A source list's name is shown for review; importing does not create, rename, or
 switch lists.
 
+## Choose what an alias records
+
+Open an alias and select **Call Handling**. The **Recording** section has three independent choices:
+
+- **Record calls** saves playable audio.
+- **Save codec frames (.mbe)** saves encoded voice on existing MBE-capable digital channels. It starts off.
+- **Transcribe recordings** includes new saved audio calls in automatic transcription. It starts on.
+
+Select several aliases to change codec recording or transcription together using **Codec frames** or **Transcribe**.
+Automatic transcription must also be enabled in recording settings. Turning it off for an alias keeps its audio
+recordings and marks new recordings as not selected for transcription. Existing saved recordings keep their captured
+choice. Transcription follows the destination alias; a source-radio alias does not override a talkgroup's choice.
+
+Codec recording works independently of audio recording. Files go to the configured Classic recording directory,
+using the existing `.mbe` format for P25 Phase 1, P25 Phase 2, DMR and NXDN. A channel-wide MBE recording option
+continues to include all calls on that channel. Codec files are separate from Managed Recordings and do not inherit
+its audio retention rules.
+
 ## Export aliases for backup or transfer
 
 1. Select the source Alias List and choose **Export aliases…**.
@@ -92,7 +110,7 @@ Syntax errors identify the first invalid CSV record; configuration errors appear
 identifiers and unresolved assignments block the entire import. Changes save in one transaction, and completion
 reports added, updated, deleted, and unchanged counts. There is no 10,000-alias row limit; the file limit is 128 MiB.
 
-## VCE configuration CSV, version 3
+## VCE configuration CSV, version 4
 
 Choose **Export aliases…** for the selected list, then choose either every alias in that list or every result matching
 the current Alias table search and filters. A filtered export includes the complete server-side result, not just the
@@ -102,11 +120,11 @@ last/highest-ID exact-alias match after an empty-list round trip. The importer r
 order and capitalization:
 
 ```csv
-format_version,alias_list,name,description,group,color,icon,matcher_type,protocol,value,minimum,maximum,text,tones,home_wacn,home_system_id,subscriber_id,record_enabled,scan_lists,streaming_destinations,stream_as_talkgroup
+format_version,alias_list,name,description,group,color,icon,matcher_type,protocol,value,minimum,maximum,text,tones,home_wacn,home_system_id,subscriber_id,record_enabled,scan_lists,streaming_destinations,stream_as_talkgroup,record_mbe,transcribe_recordings
 ```
 
-All columns are required. `format_version` is `3`. Version 1 and version 2 VCE exports remain importable using their
-original exact headers, but new exports always use version 3. A matching existing alias receives all the supplied
+All columns are required. `format_version` is `4`. Version 1, 2 and 3 VCE exports remain importable using their
+original exact headers, with codec recording disabled and transcription enabled. New exports use version 4. A matching existing alias receives all the supplied
 configuration, including membership replacements. Empty optional values clear those values. Unused matcher fields
 must be empty.
 
@@ -123,7 +141,9 @@ must be empty.
 | `text` | DCS code enum name or ESN text, according to matcher type. |
 | `tones` | Ordered `TONE:duration` entries separated by semicolons, using exported tone names and integer durations. |
 | `home_wacn`, `home_system_id`, `subscriber_id` | For `P25_SUBSCRIBER_IDENTITY`, exactly five uppercase hexadecimal WACN digits, exactly three uppercase hexadecimal System ID digits, and a decimal Subscriber ID. Otherwise empty. |
-| `record_enabled` | Exactly `true` or `false`. |
+| `record_enabled` | Save playable audio: exactly `true` or `false`. |
+| `record_mbe` | Save encoded voice frames: exactly `true` or `false`. |
+| `transcribe_recordings` | Include new audio recordings in automatic transcription: exactly `true` or `false`. |
 | `scan_lists` | JSON array of exact configured scan-list names. `[]` or an empty cell means none. |
 | `streaming_destinations` | JSON array of exact configured streaming-destination names. `[]` or an empty cell means none. |
 | `stream_as_talkgroup` | Decimal integer 1–16777215, or empty for no override. |

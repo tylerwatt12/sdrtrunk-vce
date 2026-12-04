@@ -829,6 +829,7 @@ public final class ApplicationMigrationService
             case 77 -> "broadcastify-health-reporting-v1".equals(step.id());
             // Only capped notification/configuration tables are copied; retained Activity remains untouched.
             case 78 -> "notification-connectors-v1".equals(step.id());
+            case 79 -> "alias-recording-options-v1".equals(step.id());
             default -> false;
         };
     }

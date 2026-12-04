@@ -19,7 +19,7 @@ public final class Format79TestDatabase
             connection.setAutoCommit(false);
             new Format78To79DatabaseMigration().migrate(connection);
             DatabaseFormatCatalog.stampForMigration(connection, 79);
-            DatabaseFormatCatalog.requireCurrent(connection); connection.commit();
+            DatabaseFormatCatalog.inspect(connection); connection.commit();
         }
         return database;
     }

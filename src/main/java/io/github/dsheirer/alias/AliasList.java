@@ -558,6 +558,7 @@ public class AliasList
             for(Alias alias: mAliases)
             {
                 addAliasID(alias.getMatchIdentifier(), alias, rebuilt);
+                rebuilt.mMbeRecordingEnabled |= alias.isRecordMbe();
             }
 
             rebuilt.prepare();
@@ -884,8 +885,11 @@ public class AliasList
         return protocol == Protocol.APCO25_PHASE2 ? Protocol.APCO25 : protocol;
     }
 
+    public boolean isMbeRecordingEnabled() { return mLookupIndex.mMbeRecordingEnabled; }
+
     private class LookupIndex
     {
+        private boolean mMbeRecordingEnabled;
         private final EnumMap<@NonNull Protocol,TalkgroupAliasList> mTalkgroupProtocolMap =
             new EnumMap<>(Protocol.class);
         private final EnumMap<@NonNull Protocol,RadioAliasList> mRadioProtocolMap =

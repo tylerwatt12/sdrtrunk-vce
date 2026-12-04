@@ -102,7 +102,7 @@ public class NXDNCallSequenceRecorder extends MBECallSequenceRecorder
     {
         if(mCallSequence == null)
         {
-            mCallSequence = new MBECallSequence(PROTOCOL);
+            mCallSequence = newCallSequence(PROTOCOL, 0);
         }
 
         return mCallSequence;

@@ -149,6 +149,12 @@ it keep their locations; their files are not moved. Check the effective folders 
 old folder still referenced by an external output or input. Internal database-only imports do not transfer these
 files or remap paths.
 
+Per-alias codec recording and transcription choices begin with codec recording off and transcription on.
+Existing audio recording choices are preserved. The configuration update adds two fields to bounded alias settings;
+it does not rewrite receiver Activity. The Managed Recordings update preserves existing recordings and their
+transcription state. The existing metadata-only constraint update allows new recordings to be marked as skipped
+without scanning retained catalog rows. New recordings keep the transcription choice captured when their call completes.
+
 Managed Recordings has a separate audio library and catalog. Its supported older catalog can be updated independently
 before receiving starts, preserving the indexed calls. If that optional update fails, retry or continue receiving with
 Managed Recordings unavailable. See the [storage guide](portable-startup-and-storage.md#where-files-are-stored-and-how-to-back-them-up)
@@ -274,7 +280,7 @@ ambiguous markerless state instead of guessing which build produced it.
 Migration steps form one ordered chain:
 
 ```text
-format 2 (Alpha 12 family) -> format 3 -> format 4 -> format 5 -> format 6 -> format 7 -> format 8 -> format 9 -> format 10 -> format 11 -> format 12 -> format 13 -> format 14 -> format 15 -> format 16 -> format 17 -> format 18 -> format 19 -> format 20 -> format 21 -> format 22 -> format 23 -> format 24 -> format 25 -> format 26 -> format 27 -> format 28 -> format 29 -> format 30 -> format 31 -> format 32 -> format 33 -> format 34 -> format 35 -> format 36 -> format 37 -> format 38 -> format 39 -> format 40 -> format 41 -> format 42 -> format 43 -> format 44 -> format 45 -> format 46 -> format 47 -> format 48 -> format 49 -> format 50 -> format 51 -> format 52 -> format 53 -> format 54 -> format 55 -> format 56 -> format 57 -> format 58 -> format 59 -> format 60 -> format 61 -> format 62 -> format 63 -> format 64 -> format 65 -> format 66 -> format 67 -> format 68 -> format 69 -> format 70 -> format 71 -> format 72 -> format 73 -> format 74 -> format 75 -> format 76 -> format 77 -> format 78 -> format 79 (current)
+format 2 (Alpha 12 family) -> format 3 -> format 4 -> format 5 -> format 6 -> format 7 -> format 8 -> format 9 -> format 10 -> format 11 -> format 12 -> format 13 -> format 14 -> format 15 -> format 16 -> format 17 -> format 18 -> format 19 -> format 20 -> format 21 -> format 22 -> format 23 -> format 24 -> format 25 -> format 26 -> format 27 -> format 28 -> format 29 -> format 30 -> format 31 -> format 32 -> format 33 -> format 34 -> format 35 -> format 36 -> format 37 -> format 38 -> format 39 -> format 40 -> format 41 -> format 42 -> format 43 -> format 44 -> format 45 -> format 46 -> format 47 -> format 48 -> format 49 -> format 50 -> format 51 -> format 52 -> format 53 -> format 54 -> format 55 -> format 56 -> format 57 -> format 58 -> format 59 -> format 60 -> format 61 -> format 62 -> format 63 -> format 64 -> format 65 -> format 66 -> format 67 -> format 68 -> format 69 -> format 70 -> format 71 -> format 72 -> format 73 -> format 74 -> format 75 -> format 76 -> format 77 -> format 78 -> format 79 -> format 80 (current)
 ```
 
 Each step owns exactly one `N -> N+1` transformation. The runner repeatedly applies the next registered step until it
@@ -493,6 +499,12 @@ never resent through the new connectors. Every alert message, receiver Activity 
 setting remains untouched. Cost and transaction workspace scale with bounded configuration/notification data;
 there is no retained-Activity scan, rebuild, count or extra recovery copy. The populated format-78 fixture stays
 frozen, rollback/retry reaches the exact fresh format-79 schema, and normal startup remains validation-only.
+
+The format 79-to-80 step adds two independent alias settings: `record_mbe` begins disabled and
+`transcribe_recordings` begins enabled. Existing playable-audio recording choices remain intact. The update appends
+boolean fields to alias configuration and advances both paired format markers in one transaction. Its checks visit
+only bounded alias rows; receiver Activity tables and indexes are unchanged. The populated format-79 fixture,
+exact role signatures, rollback/retry and unchanged-history checks remain required. Normal startup validates only.
 
 ## Shared Upgrade And Import Boundary
 
@@ -1231,8 +1243,11 @@ bits. The counters describe the selected recorded audio copy. Frame measurements
 availability; measured zero remains distinct from unavailable. The adjacent format-11-to-12 step preserves every
 existing field, row, relationship, transcript, index, counter and allocator. Historical quality remains unknown;
 the update neither reads audio files nor guesses measurements. The populated format-11 fixture remains frozen and
-supported. The main application database is independently at
-format 79; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
+supported. Catalog format 13 adds `skipped` to the transcription status choices. New calls excluded by their
+destination alias receive this state when saved and do not enter the pending-work index. The adjacent 12-to-13 step
+widens only that status constraint; it preserves every retained row, state, counter and physical index without a
+history scan. The populated format-12 fixture remains supported. The main application database is independently at
+format 80; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
 at the pre-receiver setup boundary under the same manual-backup policy, without an additional automatic upgrade
 backup. Normal catalog startup validates only. A catalog upgrade failure offers retry or continuation with
 Managed Recordings unavailable, so optional catalog trouble does not prevent ordinary receiving.

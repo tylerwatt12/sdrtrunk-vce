@@ -639,10 +639,14 @@ public final class AliasAdminHttpController
             case "PUT" -> {
                 AliasRequest request = readJson(exchange, AliasRequest.class);
                 AliasPayload payload = required(request.alias(), "alias");
+                Alias replacement = toAlias(payload);
+                Alias previous = mService.getAlias(aliasId).alias();
+                if(payload.recordMbe() == null) replacement.setRecordMbe(previous.isRecordMbe());
+                if(payload.transcribeRecordings() == null) replacement.setTranscribeRecordings(previous.isTranscribeRecordings());
                 AliasAdministrationService.MutationResult result = payload.scanListIds() != null ?
-                    mService.replaceAlias(aliasId, toAlias(payload), boundedIds(payload.scanListIds(),
+                    mService.replaceAlias(aliasId, replacement, boundedIds(payload.scanListIds(),
                         "scan_list_ids"), requiredEditRevision(request.editRevision())) :
-                    mService.replaceAlias(aliasId, toAlias(payload), requiredEditRevision(request.editRevision()));
+                    mService.replaceAlias(aliasId, replacement, requiredEditRevision(request.editRevision()));
                 sendData(exchange, 200, mutationResponse(changed(result)));
             }
             case "DELETE" -> {
@@ -805,7 +809,7 @@ public final class AliasAdminHttpController
         AliasAdministrationService.BulkEdit edit = new AliasAdministrationService.BulkEdit(
             requiredIds(request.aliasIds()), optionalPositive(request.aliasListId(), "alias_list_id"), request.color(),
             optionalText(request.iconName(), "icon_name", MAXIMUM_TEXT_CHARACTERS),
-            request.recordable(), groupOperation(request.groupOperation()),
+            request.recordable(), request.recordMbe(), request.transcribeRecordings(), groupOperation(request.groupOperation()),
             optionalText(request.group(), "group", MAXIMUM_TEXT_CHARACTERS),
             streamOperation(request.streamOperation()),
             optionalConfigurationIds(request.broadcastConfigurationIds()),
@@ -844,6 +848,8 @@ public final class AliasAdminHttpController
         alias.setColor(required(payload.color(), "color"));
         alias.setIconName(optionalText(payload.iconName(), "icon_name", MAXIMUM_TEXT_CHARACTERS));
         alias.setRecordable(required(payload.recordable(), "recordable"));
+        alias.setRecordMbe(Boolean.TRUE.equals(payload.recordMbe()));
+        alias.setTranscribeRecordings(!Boolean.FALSE.equals(payload.transcribeRecordings()));
         alias.setBroadcastChannels(requiredConfigurationIds(payload.broadcastConfigurationIds()).stream()
             .map(configurationId -> new BroadcastChannel(configurationId, null)).toList());
 
@@ -961,6 +967,7 @@ public final class AliasAdminHttpController
     {
         return new AliasView(alias.getId(), alias.getAliasListId(), alias.getName(), alias.getDescription(),
             alias.getGroup(), alias.getColor(), alias.getIconName(), alias.isRecordable(),
+            alias.isRecordMbe(), alias.isTranscribeRecordings(),
             alias.getBroadcastChannels().stream().map(BroadcastChannel::getConfigurationId).toList(),
             alias.getStreamTalkgroupAlias() != null ? alias.getStreamTalkgroupAlias().getValue() : null,
             alias.isOverlap(), matcherView(alias.getMatchIdentifier()), scanListIds);
@@ -1860,13 +1867,13 @@ public final class AliasAdminHttpController
     private record RevisionRequest(String editRevision) {}
     private record AliasRequest(String editRevision, AliasPayload alias) {}
     private record BulkRequest(Long revision, List<Long> aliasIds, Long aliasListId, Integer color, String iconName,
-                               Boolean recordable, String groupOperation, String group, String streamOperation,
+                               Boolean recordable, Boolean recordMbe, Boolean transcribeRecordings, String groupOperation, String group, String streamOperation,
                                List<String> broadcastConfigurationIds, Boolean delete) {}
     private record AliasPayload(Long aliasListId, String name, String description, String group, Integer color,
-                                String iconName, Boolean recordable, List<String> broadcastConfigurationIds,
+                                String iconName, Boolean recordable, Boolean recordMbe, Boolean transcribeRecordings, List<String> broadcastConfigurationIds,
                                 Integer streamAsTalkgroup, MatcherPayload matcher, List<Long> scanListIds) {}
     private record AliasView(long id, long aliasListId, String name, String description, String group, int color,
-                             String iconName, boolean recordable,
+                             String iconName, boolean recordable, boolean recordMbe, boolean transcribeRecordings,
                              List<String> broadcastConfigurationIds, Integer streamAsTalkgroup, boolean overlap,
                              Map<String,Object> matcher, Set<Long> scanListIds) {}
     private record ScanListRequest(String editRevision, ScanListPayload scanList) {}

@@ -49,7 +49,7 @@ class RecorderFactoryRoleSelectionTest
         assertEquals(3, modules.size());
         assertInstanceOf(ComplexSamplesWaveRecorder.class, modules.get(0));
         assertInstanceOf(BinaryRecorder.class, modules.get(1));
-        assertInstanceOf(DMRCallSequenceRecorder.class, modules.get(2));
+        assertInstanceOf(io.github.dsheirer.audio.codec.mbe.AsyncMbeRecorder.class, modules.get(2));
     }
 
     @Test
@@ -62,7 +62,7 @@ class RecorderFactoryRoleSelectionTest
         assertEquals(3, modules.size());
         assertInstanceOf(ComplexSamplesWaveRecorder.class, modules.get(0));
         assertInstanceOf(BinaryRecorder.class, modules.get(1));
-        assertInstanceOf(DMRCallSequenceRecorder.class, modules.get(2));
+        assertInstanceOf(io.github.dsheirer.audio.codec.mbe.AsyncMbeRecorder.class, modules.get(2));
     }
 
     @Test

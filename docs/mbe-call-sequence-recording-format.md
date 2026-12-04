@@ -21,6 +21,16 @@ The format supports:
 An `.mbe` file does **not** contain an encryption key. `encryption_key_id` is only the numeric key selector transmitted
 over the air.
 
+## Select recordings
+
+In **Manage > Aliases**, edit an alias, open **Call Handling**, and enable **Save codec frames (.mbe)**.
+This can save codec files without saving playable audio. Existing channel-wide MBE recording still saves all calls.
+Files use the configured Classic recording directory and remain separate from the Managed Recordings catalog.
+
+Codec assembly and file writing run on a background worker. If its bounded queue overflows or capture resets,
+the interrupted sequence is discarded rather than joining frames across missing data. Recording never waits for
+storage on the decoder callback.
+
 ## Format Principles
 
 An `.mbe` file contains one JSON object representing one call sequence. Its `frames` array is chronological and

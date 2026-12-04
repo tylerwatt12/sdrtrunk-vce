@@ -140,6 +140,8 @@ public final class AliasFactory
         copy.setColor(original.getColor());
         copy.setIconName(original.getIconName());
         copy.setRecordable(original.isRecordable());
+        copy.setRecordMbe(original.isRecordMbe());
+        copy.setTranscribeRecordings(original.isTranscribeRecordings());
 
         if(original.getStreamTalkgroupAlias() != null)
         {

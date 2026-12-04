@@ -40,7 +40,7 @@ class Format77To78DatabaseMigrationTest
             var source = DatabaseFormatCatalog.inspectForMigration(connection);
             assertEquals(77, source.version());
             var plan = DatabaseMigrationChain.planInPlace(connection, source);
-            assertEquals(List.of("broadcastify-health-reporting-v1", "notification-connectors-v1"), plan.steps().stream().map(
+            assertEquals(CurrentFormatTestDatabase.migrationStepIdsFrom(77), plan.steps().stream().map(
                 DatabaseMigrationChain.StepPreflight::id).toList());
             assertTrue(plan.steps().stream().allMatch(ApplicationMigrationService::changesOnlyBoundedProfileData));
             Map<String,List<String>> before = retainedRows(connection);
@@ -158,7 +158,7 @@ class Format77To78DatabaseMigrationTest
         assertArrayEquals(priorConfiguration, Files.readAllBytes(prior));
         assertArrayEquals(priorHistory, Files.readAllBytes(ActivityDatabasePath.forConfiguration(prior)));
 
-        Path current = Format79TestDatabase.create(directory.resolve("current79.sqlite"));
+        Path current = CurrentFormatTestDatabase.create(directory.resolve("current.sqlite"));
         SdrTrunkDatabaseStartup.validateGlobalDatabaseForStartup(current);
         try(var connection = open(current); var statement = connection.createStatement())
         { statement.executeUpdate("UPDATE database_metadata SET value='" + (DatabaseFormatCatalog.CURRENT_VERSION + 1) + "' WHERE key='database_format_version'"); }

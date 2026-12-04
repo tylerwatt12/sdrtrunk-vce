@@ -46,6 +46,8 @@ public class Alias
     private volatile long mAliasListId = UNASSIGNED_ALIAS_LIST_ID;
     private transient volatile AliasListDefinition mAliasListDefinition;
     private boolean mRecordable;
+    private boolean mRecordMbe;
+    private boolean mTranscribeRecordings = true;
     private int mColor;
     private String mAliasListName;
     private String mDescription;
@@ -288,6 +290,16 @@ public class Alias
     {
         mRecordable = recordable;
     }
+
+    @JsonIgnore
+    public boolean isRecordMbe() { return mRecordMbe; }
+
+    public void setRecordMbe(boolean enabled) { mRecordMbe = enabled; }
+
+    @JsonIgnore
+    public boolean isTranscribeRecordings() { return mTranscribeRecordings; }
+
+    public void setTranscribeRecordings(boolean enabled) { mTranscribeRecordings = enabled; }
 
     @JsonIgnore
     public boolean isStreamable()

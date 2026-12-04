@@ -56,8 +56,15 @@ import java.util.Set;
  * configured stream, or scan-list match.</p>
  */
 public record ResolvedCallPolicy(boolean recordAudio, boolean destinationRecordEnabled,
-                                 Set<String> broadcastRoutingKeys, List<MatchContext> matchContexts)
+                                 Set<String> broadcastRoutingKeys, List<MatchContext> matchContexts,
+                                 boolean transcribeRecordings)
 {
+    public ResolvedCallPolicy(boolean recordAudio, boolean destinationRecordEnabled,
+                              Set<String> broadcastRoutingKeys, List<MatchContext> matchContexts)
+    {
+        this(recordAudio, destinationRecordEnabled, broadcastRoutingKeys, matchContexts, true);
+    }
+
     public ResolvedCallPolicy
     {
         broadcastRoutingKeys = immutableStrings(broadcastRoutingKeys);
@@ -71,6 +78,7 @@ public record ResolvedCallPolicy(boolean recordAudio, boolean destinationRecordE
     {
         boolean recordAudio = false;
         boolean destinationRecordEnabled = false;
+        boolean transcribeRecordings = false;
         Set<String> destinations = new LinkedHashSet<>();
         Set<MatchContext> contexts = new LinkedHashSet<>();
 
@@ -89,6 +97,7 @@ public record ResolvedCallPolicy(boolean recordAudio, boolean destinationRecordE
                 Set<String> memberDestinations = broadcastRoutingKeys(snapshot.broadcastChannels());
                 MatchContext context = MatchContext.capture(snapshot, snapshot.recordAudio(), destinationRecord,
                     memberDestinations);
+                transcribeRecordings |= transcribeDestination(snapshot);
                 recordAudio |= snapshot.recordAudio() || destinationRecord;
                 destinationRecordEnabled |= destinationRecord;
                 destinations.addAll(memberDestinations);
@@ -101,7 +110,17 @@ public record ResolvedCallPolicy(boolean recordAudio, boolean destinationRecordE
         }
 
         return new ResolvedCallPolicy(recordAudio, destinationRecordEnabled, destinations,
-            List.copyOf(contexts));
+            List.copyOf(contexts), transcribeRecordings);
+    }
+
+    private static boolean transcribeDestination(AudioCallSnapshot snapshot)
+    {
+        AliasList aliases = snapshot.aliasList();
+        Identifier<?> destination = snapshot.identifierCollection() != null ?
+            snapshot.identifierCollection().getToIdentifier() : null;
+        if(aliases == null || destination == null) return true;
+        var matches = aliases.getAliases(destination);
+        return matches.isEmpty() || matches.stream().anyMatch(io.github.dsheirer.alias.Alias::isTranscribeRecordings);
     }
 
     public static ResolvedCallPolicy capture(AudioCallSnapshot snapshot)

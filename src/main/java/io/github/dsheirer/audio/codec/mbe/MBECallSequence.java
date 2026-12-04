@@ -41,6 +41,13 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class MBECallSequence
 {
+    private io.github.dsheirer.identifier.IdentifierCollection mRecordingIdentifiers;
+
+    @JsonIgnore
+    public io.github.dsheirer.identifier.IdentifierCollection getRecordingIdentifiers() { return mRecordingIdentifiers; }
+    public void setRecordingIdentifiers(io.github.dsheirer.identifier.IdentifierCollection identifiers)
+    { mRecordingIdentifiers = identifiers; }
+
     private String mProtocol;
     private String mCodec;
     private String mFromIdentifier;

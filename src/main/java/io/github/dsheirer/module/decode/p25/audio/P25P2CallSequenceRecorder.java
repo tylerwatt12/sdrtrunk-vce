@@ -157,10 +157,10 @@ public class P25P2CallSequenceRecorder extends MBECallSequenceRecorder
         {
             if(mCallSequence == null)
             {
-                mCallSequence = new MBECallSequence(PROTOCOL);
+                mCallSequence = newCallSequence(PROTOCOL, mTimeslot);
             }
 
-            List<BinaryMessage> voiceFrames = voiceTimeslot.getVoiceFrames();
+            List<BinaryMessage> voiceFrames = voiceTimeslot.copyVoiceFrames();
 
             long baseTimestamp = voiceTimeslot.getTimestamp();
 
@@ -206,7 +206,7 @@ public class P25P2CallSequenceRecorder extends MBECallSequenceRecorder
         {
             if(mCallSequence == null && isActive)
             {
-                mCallSequence = new MBECallSequence(PROTOCOL);
+                mCallSequence = newCallSequence(PROTOCOL, mTimeslot);
             }
 
             if(mCallSequence != null)
@@ -354,7 +354,7 @@ public class P25P2CallSequenceRecorder extends MBECallSequenceRecorder
             {
                 if(mCallSequence == null)
                 {
-                    mCallSequence = new MBECallSequence(PROTOCOL);
+                    mCallSequence = newCallSequence(PROTOCOL, mTimeslot);
                 }
                 mCallSequence.setFromIdentifier(ptt.getSourceAddress().toString());
                 mCallSequence.setToIdentifier(ptt.getGroupAddress().toString());
@@ -375,7 +375,7 @@ public class P25P2CallSequenceRecorder extends MBECallSequenceRecorder
         {
             if(mCallSequence == null)
             {
-                mCallSequence = new MBECallSequence(PROTOCOL);
+                mCallSequence = newCallSequence(PROTOCOL, mTimeslot);
             }
             if (ess.isEncrypted())
             {

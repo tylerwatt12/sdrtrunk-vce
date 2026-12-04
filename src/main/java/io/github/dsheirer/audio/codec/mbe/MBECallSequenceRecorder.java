@@ -53,6 +53,12 @@ public abstract class MBECallSequenceRecorder extends Module implements IMessage
     protected String mSystem;
     protected String mSite;
     private int mCallNumber = 1;
+    private java.util.function.BiPredicate<MBECallSequence,Integer> mRecordingPolicy = (sequence, timeslot) -> true;
+
+    public void setRecordingPolicy(java.util.function.BiPredicate<MBECallSequence,Integer> policy)
+    {
+        mRecordingPolicy = java.util.Objects.requireNonNull(policy);
+    }
 
     /**
      * Constructs an instance
@@ -65,6 +71,18 @@ public abstract class MBECallSequenceRecorder extends Module implements IMessage
         mChannelFrequency = channelFrequency;
         mSystem = system;
         mSite = site;
+    }
+
+    private java.util.function.IntFunction<io.github.dsheirer.identifier.IdentifierCollection> mIdentifierContext = slot -> null;
+
+    public void setIdentifierContext(java.util.function.IntFunction<io.github.dsheirer.identifier.IdentifierCollection> context)
+    { mIdentifierContext = java.util.Objects.requireNonNull(context); }
+
+    protected MBECallSequence newCallSequence(String protocol, int timeslot)
+    {
+        MBECallSequence sequence = new MBECallSequence(protocol);
+        sequence.setRecordingIdentifiers(mIdentifierContext.apply(timeslot));
+        return sequence;
     }
 
     @Override
@@ -94,7 +112,14 @@ public abstract class MBECallSequenceRecorder extends Module implements IMessage
      */
     protected void writeCallSequence(MBECallSequence sequence, String optionalChannelTag)
     {
-        if(sequence != null && sequence.hasAudio())
+        int timeslot = optionalChannelTag != null && optionalChannelTag.matches("TS[12]") ?
+            optionalChannelTag.charAt(2) - '0' : 0;
+        writeCallSequence(sequence, optionalChannelTag, timeslot);
+    }
+
+    protected void writeCallSequence(MBECallSequence sequence, String optionalChannelTag, int timeslot)
+    {
+        if(sequence != null && sequence.hasAudio() && mRecordingPolicy.test(sequence, timeslot))
         {
             sequence.setSystem(mSystem);
             sequence.setSite(mSite);

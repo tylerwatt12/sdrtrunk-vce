@@ -293,7 +293,7 @@ public class AliasDatabaseStore
         StreamAsTalkgroup streamAsTalkgroup = alias.getStreamTalkgroupAlias();
         return new AliasFields(alias.getAliasListId(), alias.getName(), alias.getDescription(), alias.getGroup(),
             alias.getColor(), alias.getIconName(), streamAsTalkgroup != null ? streamAsTalkgroup.getValue() : null,
-            alias.isRecordable(), matcherData(alias));
+            alias.isRecordable(), alias.isRecordMbe(), alias.isTranscribeRecordings(), matcherData(alias));
     }
 
     private static SubscriberIdentity subscriberIdentity(Alias alias)
@@ -305,17 +305,32 @@ public class AliasDatabaseStore
 
     private void updateAlias(Connection connection, Alias alias) throws SQLException
     {
-        try(PreparedStatement statement = connection.prepareStatement("""
-            UPDATE alias SET alias_list_id=?, name=?, description=?, group_name=?, color=?, icon_name=?,
-                stream_as_talkgroup=?, record_enabled=?, matcher_type=?, protocol=?, value=?, min_value=?,
-                max_value=?, text_value=?, numeric_value=?, tone_sequence=?
-            WHERE id=?
-            """))
+        boolean options = supportsAliasRecordingOptions(connection);
+        String sql = "UPDATE alias SET alias_list_id=?, name=?, description=?, group_name=?, color=?, icon_name=?, " +
+            "stream_as_talkgroup=?, record_enabled=?, matcher_type=?, protocol=?, value=?, min_value=?, " +
+            "max_value=?, text_value=?, numeric_value=?, tone_sequence=?" +
+            (options ? ", record_mbe=?, transcribe_recordings=?" : "") + " WHERE id=?";
+        try(PreparedStatement statement = connection.prepareStatement(sql))
         {
-            bindAlias(statement, alias, 1);
-            statement.setLong(17, alias.getId());
+            bindAlias(statement, alias, 1, options);
+            statement.setLong(options ? 19 : 17, alias.getId());
             statement.executeUpdate();
         }
+    }
+
+    private static boolean supportsAliasRecordingOptions(Connection connection) throws SQLException
+    {
+        try(var statement = connection.createStatement(); var rows = statement.executeQuery("PRAGMA table_info(alias)"))
+        {
+            while(rows.next()) if("record_mbe".equals(rows.getString("name"))) return true;
+        }
+        return false;
+    }
+
+    private static String aliasRecordingProjection(Connection connection) throws SQLException
+    {
+        return supportsAliasRecordingOptions(connection) ? "alias.record_mbe, alias.transcribe_recordings" :
+            "0 AS record_mbe, 1 AS transcribe_recordings";
     }
 
     private void synchronizeSubscriberIdentity(Connection connection, Alias alias) throws SQLException
@@ -388,7 +403,7 @@ public class AliasDatabaseStore
     }
 
     private record AliasFields(long aliasListId, String name, String description, String group, int color,
-                               String icon, Integer streamAsTalkgroup, boolean recordable, MatcherData matcher) {}
+                               String icon, Integer streamAsTalkgroup, boolean recordable, boolean recordMbe, boolean transcribeRecordings, MatcherData matcher) {}
     private record SubscriberIdentity(int homeWacn, int homeSystemId, int subscriberId) {}
     private record ActivityIdentity(String identity, Long resetMs) {}
 
@@ -756,14 +771,14 @@ public class AliasDatabaseStore
         String sql = """
             SELECT alias.id, alias.alias_list_id, alias.name, alias.description,
                    alias.group_name, alias.color, alias.icon_name, alias.stream_as_talkgroup,
-                   alias.record_enabled,
+                   alias.record_enabled, %s,
                    alias.matcher_type, alias.protocol, alias.value,
                    alias.min_value, alias.max_value, alias.text_value,
                    alias.numeric_value, alias.tone_sequence, %s
             FROM alias
             %s
             ORDER BY alias.id
-            """.formatted(p25SubscriberProjection(canonicalP25Aliases),
+            """.formatted(aliasRecordingProjection(connection), p25SubscriberProjection(canonicalP25Aliases),
             p25SubscriberJoins(canonicalP25Aliases));
         try(PreparedStatement statement = connection.prepareStatement(sql);
             ResultSet resultSet = statement.executeQuery())
@@ -807,6 +822,8 @@ public class AliasDatabaseStore
                     alias.setMatchIdentifier(matcher);
                 }
                 alias.setRecordable(getBoolean(resultSet, "record_enabled"));
+                alias.setRecordMbe(getBoolean(resultSet, "record_mbe"));
+                alias.setTranscribeRecordings(getBoolean(resultSet, "transcribe_recordings"));
                 aliases.put(aliasId, alias);
             }
 
@@ -1182,22 +1199,20 @@ public class AliasDatabaseStore
     private void saveAliases(Connection connection, List<Alias> aliases) throws SQLException
     {
         boolean separated = hasActivityIdentity(connection);
+        boolean options = supportsAliasRecordingOptions(connection);
+        String columns = "alias_list_id,name,description,group_name,color,icon_name,stream_as_talkgroup," +
+            "record_enabled,matcher_type,protocol,value,min_value,max_value,text_value,numeric_value,tone_sequence" +
+            (options ? ",record_mbe,transcribe_recordings" : "");
+        String values = String.join(",", java.util.Collections.nCopies(options ? 18 : 16, "?"));
         long createdAt = Math.max(1L, System.currentTimeMillis());
         for(Alias alias: aliases)
         {
             long aliasId;
             if(alias.getId() == Alias.UNASSIGNED_ID)
             {
-                try(PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO alias (
-                        alias_list_id, name, description, group_name, color, icon_name,
-                        stream_as_talkgroup, record_enabled, matcher_type,
-                        protocol, value, min_value, max_value, text_value, numeric_value,
-                        tone_sequence
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS))
+                try(PreparedStatement statement = connection.prepareStatement("INSERT INTO alias (" + columns + ") VALUES (" + values + ")", Statement.RETURN_GENERATED_KEYS))
                 {
-                    bindAlias(statement, alias, 1);
+                    bindAlias(statement, alias, 1, options);
                     statement.executeUpdate();
                     try(ResultSet keys = statement.getGeneratedKeys())
                     {
@@ -1213,17 +1228,10 @@ public class AliasDatabaseStore
             else
             {
                 aliasId = alias.getId();
-                try(PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO alias (
-                        id, alias_list_id, name, description, group_name, color, icon_name,
-                        stream_as_talkgroup, record_enabled, matcher_type,
-                        protocol, value, min_value, max_value, text_value, numeric_value,
-                        tone_sequence
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """))
+                try(PreparedStatement statement = connection.prepareStatement("INSERT INTO alias (id," + columns + ") VALUES (?," + values + ")"))
                 {
                     statement.setLong(1, aliasId);
-                    bindAlias(statement, alias, 2);
+                    bindAlias(statement, alias, 2, options);
                     statement.executeUpdate();
                 }
             }
@@ -1242,7 +1250,7 @@ public class AliasDatabaseStore
         }
     }
 
-    private void bindAlias(PreparedStatement statement, Alias alias, int offset) throws SQLException
+    private void bindAlias(PreparedStatement statement, Alias alias, int offset, boolean options) throws SQLException
     {
         MatcherData matcher = matcherData(alias);
         if(alias.getAliasListId() == Alias.UNASSIGNED_ALIAS_LIST_ID)
@@ -1267,6 +1275,11 @@ public class AliasDatabaseStore
         statement.setString(offset + 13, matcher.textValue());
         setInteger(statement, offset + 14, matcher.numericValue());
         statement.setString(offset + 15, matcher.toneSequence());
+        if(options)
+        {
+            statement.setInt(offset + 16, alias.isRecordMbe() ? 1 : 0);
+            statement.setInt(offset + 17, alias.isTranscribeRecordings() ? 1 : 0);
+        }
     }
 
     private MatcherData matcherData(Alias alias) throws SQLException

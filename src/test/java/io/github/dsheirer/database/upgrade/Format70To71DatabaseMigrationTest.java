@@ -225,6 +225,7 @@ class Format70To71DatabaseMigrationTest
                     StringBuilder row = new StringBuilder();
                     for(int index = 1; index <= values.getMetaData().getColumnCount(); index++)
                     {
+                        if(CurrentFormatTestDatabase.addedAliasRecordingOption(table, values, index)) continue;
                         if(CurrentFormatTestDatabase.addedHistoryColumn(table, values, index) ||
                             CurrentFormatTestDatabase.addedAudioOrderPreference(table, values, index)) continue;
                         Object value = currentNotifications && table.equals("application_settings") &&

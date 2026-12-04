@@ -786,6 +786,8 @@ public final class AliasAdministrationService
                 {
                     alias.setIconName(edit.iconName());
                 }
+                if(edit.recordMbe() != null) alias.setRecordMbe(edit.recordMbe());
+                if(edit.transcribeRecordings() != null) alias.setTranscribeRecordings(edit.transcribeRecordings());
                 if(edit.recordable() != null)
                 {
                     alias.setRecordable(edit.recordable());
@@ -1328,7 +1330,7 @@ public final class AliasAdministrationService
     private static void validateBulkFields(BulkEdit edit)
     {
         boolean hasEdit = edit.targetAliasListId() != null || edit.color() != null || edit.iconName() != null ||
-            edit.recordable() != null || edit.groupOperation() != null ||
+            edit.recordable() != null || edit.recordMbe() != null || edit.transcribeRecordings() != null || edit.groupOperation() != null ||
             edit.streamOperation() != null;
 
         if(edit.delete() && hasEdit)
@@ -1664,7 +1666,7 @@ public final class AliasAdministrationService
     {
         return ConfigurationEditVersion.of(java.util.Arrays.asList(alias.getId(), alias.getAliasListId(),
             alias.getName(), alias.getDescription(), alias.getGroup(), alias.getColor(), alias.getIconName(),
-            alias.isRecordable(), alias.getBroadcastChannels().stream()
+            alias.isRecordable(), alias.isRecordMbe(), alias.isTranscribeRecordings(), alias.getBroadcastChannels().stream()
                 .map(BroadcastChannel::getConfigurationId).sorted().toList(),
             alias.getStreamTalkgroupAlias(), alias.getMatchIdentifier(), memberships.stream().sorted().toList()));
     }
@@ -2020,9 +2022,17 @@ public final class AliasAdministrationService
     }
 
     public record BulkEdit(List<Long> aliasIds, Long targetAliasListId, Integer color, String iconName,
-                           Boolean recordable, GroupOperation groupOperation, String group,
+                           Boolean recordable, Boolean recordMbe, Boolean transcribeRecordings, GroupOperation groupOperation, String group,
                            StreamOperation streamOperation, List<String> broadcastConfigurationIds, boolean delete)
     {
+        public BulkEdit(List<Long> aliasIds, Long targetAliasListId, Integer color, String iconName,
+                        Boolean recordable, GroupOperation groupOperation, String group,
+                        StreamOperation streamOperation, List<String> broadcastConfigurationIds, boolean delete)
+        {
+            this(aliasIds, targetAliasListId, color, iconName, recordable, null, null, groupOperation, group,
+                streamOperation, broadcastConfigurationIds, delete);
+        }
+
         public BulkEdit
         {
             aliasIds = aliasIds != null ? List.copyOf(aliasIds) : null;

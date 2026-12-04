@@ -77,6 +77,8 @@ class AliasDatabaseStoreTest
         alias.setIconName("Fire Truck");
         alias.setStreamTalkgroupAlias(new StreamAsTalkgroup(42));
         alias.setRecordable(true);
+        alias.setRecordMbe(true);
+        alias.setTranscribeRecordings(false);
         alias.addBroadcastChannel(route(radioResolve));
 
         AliasConfigurationSnapshot committed = replace(store, List.of(alias), List.of(definition));
@@ -98,6 +100,8 @@ class AliasDatabaseStoreTest
         assertEquals(List.of("RadioResolve"), definitions.getFirst().getNewAliasBehavior()
             .getStreamDestinations().stream().map(BroadcastChannel::getChannelName).toList());
         assertEquals(committedAlias.getId(), loaded.getId());
+        assertTrue(loaded.isRecordMbe());
+        assertFalse(loaded.isTranscribeRecordings());
         assertEquals(definitions.getFirst().getId(), loaded.getAliasListId());
         assertEquals("Countywide fire dispatch", loaded.getDescription());
         assertEquals("Fire", loaded.getGroup());
@@ -230,6 +234,8 @@ class AliasDatabaseStoreTest
         dispatch.setName("Renamed Dispatch");
         dispatch.setDescription("Imported description update");
         dispatch.setGroup("Operations");
+        dispatch.setRecordMbe(true);
+        dispatch.setTranscribeRecordings(false);
         dispatch.setRecordable(true);
         committed = replace(store, List.of(dispatch), List.of(definition));
         dispatch = committed.aliases().getFirst();

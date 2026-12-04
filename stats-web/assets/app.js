@@ -43,7 +43,7 @@ import {
 import { radioReferenceLocalityCache } from './features/radioreference-locality-cache.js?v=1';
 import { openRadioReferenceConnect, radioReferencePremiumSignup } from './features/radioreference-connect.js?v=3';
 import { createActivityCallPlayback } from './features/activity-call-playback.js?v=2';
-import { createRecordingsFeature } from './features/recordings.js?v=84';
+import { createRecordingsFeature } from './features/recordings.js?v=85';
 import { spectrumSearchIdentityFacts, spectrumSearchMapDraft, spectrumSearchProtocolLabel } from './features/spectrum-search-data.js?v=1';
 import { createDiscoveryRadioReferenceContext, createDiscoveryRadioReferenceWait, discoveryRadioReferencePending, discoverySnapshotIsCurrent, discoveryCleanupAlreadyClosed, createDiscoveryCompletion, createDiscoveryAliasListChoice, discoveryAliasImportMatch, discoveryAliasImportTargets, discoveryRadioReferenceResult, discoveryRadioReferenceSystemUrl, ALIAS_LIST_NAME_MAX_LENGTH, discoveryAliasListName, discoveryAliasImportResults, discoveryAliasImportForSelection, importDiscoveryAliases } from './features/discovery-radioreference.js?v=19';
 import { requestChannelAction, requestChannelAdminMutation } from './core/channel-actions.js?v=2';
@@ -5957,6 +5957,8 @@ function aliasEditorPayload(form, options) {
     icon_name: form.elements.iconName.value || null,
     scan_list_ids: selectedAliasScanListIds(form),
     recordable: form.elements.recordable.checked,
+    record_mbe: form.elements.recordMbe.checked,
+    transcribe_recordings: form.elements.transcribeRecordings.checked,
     broadcast_configuration_ids: [...form.querySelectorAll('[name="broadcastChannel"]:checked')]
       .map((checkbox) => checkbox.value),
     stream_as_talkgroup: streamValue ? Number(streamValue) : null,
@@ -5987,6 +5989,8 @@ function aliasEditorPayloadKey(value) {
     color: Number(value.color || 0),
     icon_name: value.icon_name || null,
     ...aliasCallHandlingValue(value),
+    record_mbe: Boolean(value.record_mbe),
+    transcribe_recordings: Boolean(value.transcribe_recordings ?? true),
     stream_as_talkgroup: value.stream_as_talkgroup === null || value.stream_as_talkgroup === undefined ||
       value.stream_as_talkgroup === '' ? null : Number(value.stream_as_talkgroup),
     matcher: normalizedMatcher
@@ -6144,7 +6148,13 @@ async function openAliasEditorModal(mode = 'create', id = null, prefill = null, 
     const record = recordField.querySelector('input');
     record.name = 'recordable';
     const recording = node('fieldset', 'alias-stream-options ui-form-section ui-form-section-filled');
-    recording.append(node('legend', '', 'Recording'), recordField);
+    const mbeField = uiToggleField('Save codec frames (.mbe)', Boolean(source.record_mbe),
+      'Save codec frames (.mbe)', 'Save encoded voice for this alias on supported digital channels. Channel-wide MBE recording includes all calls.');
+    mbeField.querySelector('input').name = 'recordMbe';
+    const transcribeField = uiToggleField('Transcribe recordings', Boolean(source.transcribe_recordings ?? true),
+      'Transcribe recordings', 'Include new saved audio calls when automatic transcription is enabled.');
+    transcribeField.querySelector('input').name = 'transcribeRecordings';
+    recording.append(node('legend', '', 'Recording'), recordField, mbeField, transcribeField);
     const streams = node('fieldset', 'alias-stream-options ui-form-section ui-form-section-filled');
     streams.append(node('legend', '', 'Streaming destinations'));
     const selectedStreams = new Set(source.broadcast_configuration_ids || []);
@@ -6180,7 +6190,7 @@ async function openAliasEditorModal(mode = 'create', id = null, prefill = null, 
     streamAs.max = '16777215';
     streamAs.step = '1';
     if (unmatchedTalkgroupsSupported(currentList)) audio.append(node('p', 'ui-notice ui-notice-caution',
-      'To change the default settings for new aliases, open Call Handling Defaults → New Aliases in this Alias List.'));
+      'For new-alias audio recording, Scan List and streaming defaults, open Call Handling Defaults → New Aliases.'));
     audio.append(scanLists, recording, streams);
     const streamLimitNotice = aliasOptionLimitNotice(options, 'streams', 'stream destinations',
       'Destinations already saved on this alias remain visible.');
@@ -6423,7 +6433,7 @@ function aliasBulkBar(onClear) {
   bar.hidden = !aliasEditorSelection.size;
   const count = node('strong', 'alias-bulk-count', `${number(aliasEditorSelection.size)} selected`);
   const actions = [
-    ['move', 'Move'], ['group', 'Group'], ['scan-lists', 'Scan Lists'], ['record', 'Record'],
+    ['move', 'Move'], ['group', 'Group'], ['scan-lists', 'Scan Lists'], ['record', 'Record'], ['record-mbe', 'Codec frames'], ['transcribe', 'Transcribe'],
     ['stream', 'Stream'], ['appearance', 'Appearance'], ['delete', 'Delete']
   ];
   bar.append(count);
@@ -6541,10 +6551,11 @@ function openAliasBulkModal(kind, presentation = null) {
       if (!Number.isInteger(scanListId) || scanListId <= 0) throw new Error('Choose a scan list');
       return { scan_list_id: scanListId, operation: operation.value() };
     };
-  } else if (kind === 'record') {
-    const operation = aliasBulkBinaryOperation('Recording change', 'Enable recording', 'Disable recording');
-    form.append(aliasFormField('Recording change', operation.element));
-    readChange = () => ({ recordable: operation.value() === 'add' });
+  } else if (['record', 'record-mbe', 'transcribe'].includes(kind)) {
+    const label = kind === 'record-mbe' ? 'Codec frame recording' : kind === 'transcribe' ? 'Transcription' : 'Recording';
+    const operation = aliasBulkBinaryOperation(label, 'Enable', 'Disable');
+    form.append(aliasFormField(label, operation.element));
+    readChange = () => ({ [kind === 'record-mbe' ? 'record_mbe' : kind === 'transcribe' ? 'transcribe_recordings' : 'recordable']: operation.value() === 'add' });
   } else if (kind === 'stream') {
     const operation = aliasSelect('streamOperation', [
       { value: '', label: 'Leave unchanged' }, { value: 'add', label: 'Add destinations' },

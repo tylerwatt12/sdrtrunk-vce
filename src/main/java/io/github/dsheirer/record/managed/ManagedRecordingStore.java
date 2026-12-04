@@ -185,8 +185,8 @@ final class ManagedRecordingStore implements AutoCloseable
                 "source_home_wacn,source_home_system,source_home_id,target_id,target_home_wacn," +
                 "target_home_system,target_home_id,frequency_hz,timeslot,nac,tone_kind,tone,winner_site_id," +
                 "voice_decoded_frames,voice_repeated_frames,voice_concealed_frames,voice_missing_frames," +
-                "voice_fec_errors,voice_fec_protected_bits) " +
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                "voice_fec_errors,voice_fec_protected_bits,transcription_status) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
             long callId;
             try(PreparedStatement statement = mWriterConnection.prepareStatement(sql))
             {
@@ -224,7 +224,8 @@ final class ManagedRecordingStore implements AutoCloseable
                 set(statement, p++, measured ? quality.concealedFrameCount() : null);
                 set(statement, p++, measured ? quality.missingFrameCount() : null);
                 set(statement, p++, fecMeasured ? quality.fecErrorCount() : null);
-                set(statement, p, fecMeasured ? quality.fecProtectedBitCount() : null);
+                set(statement, p++, fecMeasured ? quality.fecProtectedBitCount() : null);
+                statement.setString(p, item.transcribeRecordings() ? "pending" : "skipped");
                 statement.executeUpdate();
             }
             try(Statement statement = mWriterConnection.createStatement();

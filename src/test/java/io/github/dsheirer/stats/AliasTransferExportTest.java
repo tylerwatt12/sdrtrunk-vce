@@ -515,6 +515,8 @@ class AliasTransferExportTest
         row.put("numeric_value", null);
         row.put("tone_sequence", null);
         row.put("record_enabled", 0L);
+        row.put("record_mbe", 0L);
+        row.put("transcribe_recordings", 1L);
         row.put("scan_lists", List.of());
         row.put("broadcast_channels", List.of());
         row.put("stream_as_talkgroup", null);

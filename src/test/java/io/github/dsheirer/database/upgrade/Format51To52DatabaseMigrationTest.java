@@ -290,6 +290,7 @@ class Format51To52DatabaseMigrationTest
                     List<String> row=new ArrayList<>();
                     for(int column=1;column<=rows.getMetaData().getColumnCount();column++)
                     {
+                        if(CurrentFormatTestDatabase.addedAliasRecordingOption(table, rows, column)) continue;
                         if("source_call_uuid".equals(rows.getMetaData().getColumnName(column)) ||
                             table.equals("receiver_activity_event") && List.of("duration_ms", "denial_reason_code",
                                 "denial_reason_vendor_specific").contains(rows.getMetaData().getColumnName(column)))

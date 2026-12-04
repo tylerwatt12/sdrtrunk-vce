@@ -437,7 +437,7 @@ final class StatsAliasCatalog
         try(PreparedStatement statement = connection.prepareStatement("""
             SELECT alias.id AS alias_id, alias.alias_list_id, alias_list.name AS alias_list_name,
                 alias_list.family, alias.name, alias.description, alias.group_name AS `group`, alias.color,
-                alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.matcher_type,
+                alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.record_mbe, alias.transcribe_recordings, alias.matcher_type,
                 alias.protocol, alias.value, alias.min_value, alias.max_value, alias.text_value,
                 alias.numeric_value, alias.tone_sequence
             FROM alias
@@ -555,7 +555,7 @@ final class StatsAliasCatalog
         StringBuilder sql = new StringBuilder("""
             SELECT alias.id AS alias_id, alias.alias_list_id, alias_list.name AS alias_list_name,
                 alias_list.family, alias.name, alias.description, alias.group_name AS `group`, alias.color,
-                alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.matcher_type,
+                alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.record_mbe, alias.transcribe_recordings, alias.matcher_type,
                 CASE
                     WHEN alias.matcher_type IN ('TALKGROUP', 'TALKGROUP_RANGE') THEN 'talkgroup'
                     WHEN alias.matcher_type IN ('P25_SUBSCRIBER_IDENTITY', 'RADIO_ID', 'RADIO_ID_RANGE')
@@ -737,7 +737,7 @@ final class StatsAliasCatalog
             ), activity_alias AS NOT MATERIALIZED (
                 SELECT alias.id AS alias_id, alias.alias_list_id, alias_list.name AS alias_list_name,
                     alias_list.family, alias.name, alias.description, alias.group_name AS `group`, alias.color,
-                    alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.matcher_type,
+                    alias.icon_name, alias.stream_as_talkgroup, alias.record_enabled, alias.record_mbe, alias.transcribe_recordings, alias.matcher_type,
                     CASE
                         WHEN alias.matcher_type IN ('TALKGROUP', 'TALKGROUP_RANGE') THEN 'talkgroup'
                         WHEN alias.matcher_type IN ('P25_SUBSCRIBER_IDENTITY', 'RADIO_ID', 'RADIO_ID_RANGE')

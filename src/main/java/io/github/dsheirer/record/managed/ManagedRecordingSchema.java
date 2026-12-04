@@ -21,7 +21,7 @@ import java.util.Map;
 public final class ManagedRecordingSchema
 {
     public static final int APPLICATION_ID = 0x56434552; // VCER
-    public static final int CURRENT_FORMAT_VERSION = 12;
+    public static final int CURRENT_FORMAT_VERSION = 13;
     public static final String TRANSCRIPTION_STATUS_COLUMN = "transcription_status TEXT NOT NULL " +
         "DEFAULT 'pending' CHECK(transcription_status IN('pending','complete','failed'))";
     /** Frozen format-12 additions shared by fresh creation and the adjacent catalog migration. */
@@ -51,7 +51,8 @@ public final class ManagedRecordingSchema
     // Frozen format 10 extends nominal tone identities without changing their stored representation.
     private static final Map<String,String> FORMAT_TEN_DDL = FORMAT_NINE_DDL;
     private static final Map<String,String> FORMAT_ELEVEN_DDL = formatElevenSchema();
-    static final Map<String,String> DDL = formatTwelveSchema();
+    private static final Map<String,String> FORMAT_TWELVE_DDL = formatTwelveSchema();
+    static final Map<String,String> DDL = formatThirteenSchema();
 
     private ManagedRecordingSchema() {}
 
@@ -71,7 +72,8 @@ public final class ManagedRecordingSchema
             case 9 -> FORMAT_NINE_DDL;
             case 10 -> FORMAT_TEN_DDL;
             case 11 -> FORMAT_ELEVEN_DDL;
-            case 12 -> DDL;
+            case 12 -> FORMAT_TWELVE_DDL;
+            case 13 -> DDL;
             default -> throw new IllegalArgumentException("Unsupported managed recordings catalog format: " + version);
         };
     }
@@ -131,6 +133,16 @@ public final class ManagedRecordingSchema
             "PRIMARY KEY(call_id,source_call_uuid)) WITHOUT ROWID, STRICT");
         schema.put("idx_recording_source_uuid", "CREATE INDEX idx_recording_source_uuid " +
             "ON recording_source(source_call_uuid,call_id)");
+        return java.util.Collections.unmodifiableMap(schema);
+    }
+
+    /** Excluded recordings have an explicit state outside the pending-work index. */
+    private static Map<String,String> formatThirteenSchema()
+    {
+        Map<String,String> schema = new LinkedHashMap<>(FORMAT_TWELVE_DDL);
+        schema.put("recording_call", FORMAT_TWELVE_DDL.get("recording_call").replace(
+            "transcription_status IN('pending','complete','failed')",
+            "transcription_status IN('pending','complete','failed','skipped')"));
         return java.util.Collections.unmodifiableMap(schema);
     }
 

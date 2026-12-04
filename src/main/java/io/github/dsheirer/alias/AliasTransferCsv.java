@@ -40,10 +40,12 @@ public final class AliasTransferCsv
      */
     public static final int MAX_BYTES = 128 * 1024 * 1024;
     public static final int MAX_IMPORT_ROWS = 100_000;
-    public static final List<String> HEADERS = List.of("format_version", "alias_list", "name", "description", "group",
+    public static final List<String> VERSION_3_HEADERS = List.of("format_version", "alias_list", "name", "description", "group",
         "color", "icon", "matcher_type", "protocol", "value", "minimum", "maximum", "text", "tones",
         "home_wacn", "home_system_id", "subscriber_id",
         "record_enabled", "scan_lists", "streaming_destinations", "stream_as_talkgroup");
+    public static final List<String> HEADERS = java.util.stream.Stream.concat(VERSION_3_HEADERS.stream(),
+        java.util.stream.Stream.of("record_mbe", "transcribe_recordings")).toList();
     public static final List<String> VERSION_2_HEADERS = List.of("format_version", "alias_list", "name",
         "description", "group", "color", "icon", "matcher_type", "protocol", "value", "minimum", "maximum",
         "text", "tones", "record_enabled", "scan_lists", "streaming_destinations", "stream_as_talkgroup");
@@ -73,8 +75,9 @@ public final class AliasTransferCsv
         {
             List<String> expected = format == Format.VCE ? HEADERS : RR_HEADERS;
             boolean version1 = format == Format.VCE && parser.getHeaderNames().equals(VERSION_1_HEADERS);
+            boolean version3 = format == Format.VCE && parser.getHeaderNames().equals(VERSION_3_HEADERS);
             boolean version2 = format == Format.VCE && parser.getHeaderNames().equals(VERSION_2_HEADERS);
-            if(!parser.getHeaderNames().equals(expected) && !version1 && !version2)
+            if(!parser.getHeaderNames().equals(expected) && !version1 && !version2 && !version3)
                 throw new IllegalArgumentException("CSV columns do not match a " +
                     (format == Format.VCE ? "VCE alias" : "RadioReference talkgroup") +
                     " export. Keep the exported header row unchanged and save as comma-separated CSV.");
@@ -106,7 +109,7 @@ public final class AliasTransferCsv
                     }
                     else
                     {
-                        String requiredVersion = version1 ? "1" : version2 ? "2" : "3";
+                        String requiredVersion = version1 ? "1" : version2 ? "2" : version3 ? "3" : "4";
                         if(!row.get("format_version").equals(requiredVersion))
                             throw new IllegalArgumentException("Unsupported format_version");
                         String sourceAliasList = version1 ? null : optional(unescape(row.get("alias_list")));
@@ -127,7 +130,12 @@ public final class AliasTransferCsv
                             if(!canonical.get(column).equals(submitted))
                                 throw new IllegalArgumentException("Noncanonical or inapplicable matcher field: " + column);
                         }
-                        alias.setRecordable(bool(row.get("record_enabled")));
+                        alias.setRecordable(bool(row.get("record_enabled"), "record_enabled"));
+                        if(!version1 && !version2 && !version3)
+                        {
+                            alias.setRecordMbe(bool(row.get("record_mbe"), "record_mbe"));
+                            alias.setTranscribeRecordings(bool(row.get("transcribe_recordings"), "transcribe_recordings"));
+                        }
                         if(!row.get("stream_as_talkgroup").isEmpty())
                         {
                             int id = Integer.parseInt(row.get("stream_as_talkgroup"));
@@ -229,7 +237,7 @@ public final class AliasTransferCsv
     {
         Map<String,String> row = new LinkedHashMap<>();
         HEADERS.forEach(header -> row.put(header, ""));
-        row.put("format_version", "3");
+        row.put("format_version", "4");
         row.put("alias_list", text(aliasList));
         row.put("name", text(alias.getName()));
         row.put("description", text(alias.getDescription()));
@@ -237,6 +245,8 @@ public final class AliasTransferCsv
         row.put("color", String.valueOf(alias.getColor()));
         row.put("icon", text(alias.getIconName()));
         row.put("record_enabled", String.valueOf(alias.isRecordable()));
+        row.put("record_mbe", String.valueOf(alias.isRecordMbe()));
+        row.put("transcribe_recordings", String.valueOf(alias.isTranscribeRecordings()));
         row.put("scan_lists", json(scans.stream().sorted().toList()));
         row.put("streaming_destinations", json(streams.stream().sorted().toList()));
         row.put("stream_as_talkgroup", alias.getStreamTalkgroupAlias() == null ? "" :
@@ -357,9 +367,9 @@ public final class AliasTransferCsv
         }
         return Integer.parseInt(value, 16);
     }
-    private static boolean bool(String value)
+    private static boolean bool(String value, String field)
     {
-        if(!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException("record_enabled must be true or false");
+        if(!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new IllegalArgumentException(field + " must be true or false");
         return Boolean.parseBoolean(value);
     }
     public static List<String> names(String value)

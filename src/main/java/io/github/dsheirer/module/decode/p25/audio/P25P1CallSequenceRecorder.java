@@ -136,7 +136,7 @@ public class P25P1CallSequenceRecorder extends MBECallSequenceRecorder
     {
         if(mCallSequence == null)
         {
-            mCallSequence = new MBECallSequence(PROTOCOL);
+            mCallSequence = newCallSequence(PROTOCOL, 0);
         }
 
         if(lduMessage instanceof LDU1Message ldu1Message)
@@ -144,7 +144,7 @@ public class P25P1CallSequenceRecorder extends MBECallSequenceRecorder
             process(ldu1Message);
         }
 
-        List<byte[]> voiceFrames = lduMessage.getIMBEFrames();
+        List<byte[]> voiceFrames = lduMessage.copyIMBEFrames();
 
         long baseTimestamp = lduMessage.getTimestamp();
 
@@ -232,7 +232,7 @@ public class P25P1CallSequenceRecorder extends MBECallSequenceRecorder
     {
         if(mCallSequence == null)
         {
-            mCallSequence = new MBECallSequence(PROTOCOL);
+            mCallSequence = newCallSequence(PROTOCOL, 0);
         }
 
         HeaderData hd = hduMessage.getHeaderData();

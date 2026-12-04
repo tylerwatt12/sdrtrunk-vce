@@ -36,6 +36,7 @@ class Format78To79DatabaseMigrationTest
             migrate(connection); connection.commit();
             assertConverted(connection, messageTree, activityFingerprint);
         }
+        ApplicationDatabaseMigrator.migrateInPlace(database, null);
         ConfigurationHistoryDatabase.validatePair(database);
         SdrTrunkDatabaseStartup.validateGlobalDatabaseForStartup(database);
         var destination = new TopicAlertStore(database).findBrowserByTokenHash("f".repeat(64)).orElseThrow();
@@ -53,7 +54,7 @@ class Format78To79DatabaseMigrationTest
         ApplicationDatabaseMigrator.migrateInPlace(database, null);
         try(var connection = openPair(database))
         {
-            assertEquals(79, DatabaseFormatCatalog.requireCurrent(connection).version());
+            assertEquals(DatabaseFormatCatalog.CURRENT_VERSION, DatabaseFormatCatalog.requireCurrent(connection).version());
             assertEquals(ConfigurationHistoryDatabase.CONFIGURATION_FINGERPRINT, SqliteSchemaValidator.fingerprint(connection));
             assertEquals("cancelled", scalar(connection, "SELECT state FROM topic_alert_delivery WHERE id=790002"));
         }
@@ -100,11 +101,11 @@ class Format78To79DatabaseMigrationTest
         assertEquals(pairings, effects.stream().filter(effect -> effect.subject().equals("temporary hosted pairings")).findFirst().orElseThrow().affectedRows());
         assertEquals(unsent, effects.stream().filter(effect -> effect.subject().equals("unsent hosted notifications")).findFirst().orElseThrow().affectedRows());
         DatabaseFormatCatalog.stampForMigration(connection, 79);
-        DatabaseFormatCatalog.requireCurrent(connection);
+        assertEquals(79, DatabaseFormatCatalog.inspect(connection).version());
     }
     private static void assertConverted(Connection connection, String messageTree, String activityFingerprint) throws Exception
     {
-        assertEquals(ConfigurationHistoryDatabase.CONFIGURATION_FINGERPRINT, SqliteSchemaValidator.fingerprint(connection));
+        assertEquals(ConfigurationHistoryDatabase.FORMAT_79_CONFIGURATION_FINGERPRINT, SqliteSchemaValidator.fingerprint(connection));
         assertEquals(activityFingerprint, SqliteSchemaValidator.fingerprint(connection, "activity"));
         assertEquals(messageTree, scalar(connection, "SELECT rootpage FROM sqlite_schema WHERE name='topic_alert_message'"));
         assertEquals("Original body", scalar(connection, "SELECT body FROM topic_alert_message WHERE id='migration-alert'"));

@@ -40,6 +40,9 @@ public abstract class AbstractVoiceTimeslot extends Timeslot
 
     public abstract List<BinaryMessage> getVoiceFrames();
 
+    /** Independent frames for asynchronous observers, without sharing the decoder cache. */
+    public abstract List<BinaryMessage> copyVoiceFrames();
+
     @Override
     public List<Identifier> getIdentifiers()
     {

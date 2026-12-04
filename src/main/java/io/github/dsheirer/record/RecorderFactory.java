@@ -66,6 +66,12 @@ public class RecorderFactory
      */
     public static List<Module> getRecorders(UserPreferences userPreferences, Channel channel)
     {
+        return getRecorders(userPreferences, channel, null);
+    }
+
+    public static List<Module> getRecorders(UserPreferences userPreferences, Channel channel,
+                                           io.github.dsheirer.alias.AliasList aliases)
+    {
         // Remote sources provide packed dibits for bitstream recording. They do not provide I/Q samples or
         // tuner-backed MBE call-sequence input; alias-driven audio-call recording is handled separately.
         boolean remote = channel.getSourceConfiguration() instanceof SourceConfigRemote;
@@ -114,58 +120,26 @@ public class RecorderFactory
                                 frequency));
                     }
                     break;
-                case MBE_CALL_SEQUENCE:
-                    if(channel.isStandardChannel() && channel.getSourceConfiguration() instanceof SourceConfigTuner)
-                    {
-
-                        switch(channel.getDecodeConfiguration().getDecoderType())
-                        {
-                            case DMR:
-                                recorderModules.add(new DMRCallSequenceRecorder(userPreferences, frequency,
-                                        channel.getSystem(), channel.getSite()));
-                                break;
-                            case NXDN:
-                                recorderModules.add(new NXDNCallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                            case P25_PHASE1:
-                                recorderModules.add(new P25P1CallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                            case P25_PHASE2:
-                                recorderModules.add(new P25P2CallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                        }
-                    }
-                    break;
-                case TRAFFIC_MBE_CALL_SEQUENCE:
-                    if(channel.isTrafficChannel() && channel.getSourceConfiguration() instanceof SourceConfigTuner)
-                    {
-                        switch(channel.getDecodeConfiguration().getDecoderType())
-                        {
-                            case DMR:
-                                recorderModules.add(new DMRCallSequenceRecorder(userPreferences, frequency,
-                                        channel.getSystem(), channel.getSite()));
-                                break;
-                            case NXDN:
-                                recorderModules.add(new NXDNCallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                            case P25_PHASE1:
-                                recorderModules.add(new P25P1CallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                            case P25_PHASE2:
-                                recorderModules.add(new P25P2CallSequenceRecorder(userPreferences, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
-                        }
-                    }
-                    break;
             }
         }
 
+        // Alias selection uses every existing tuner-backed codec recorder, independently of audio recording.
+        boolean allMbe = channel.getRecordConfiguration().getRecorders().contains(channel.isTrafficChannel() ?
+            RecorderType.TRAFFIC_MBE_CALL_SEQUENCE : RecorderType.MBE_CALL_SEQUENCE);
+        if(!remote && channel.getSourceConfiguration() instanceof SourceConfigTuner && (allMbe || aliases != null))
+        {
+            long frequency = getFrequency(channel);
+            io.github.dsheirer.audio.codec.mbe.MBECallSequenceRecorder recorder =
+                switch(channel.getDecodeConfiguration().getDecoderType())
+                {
+                    case P25_PHASE1 -> new P25P1CallSequenceRecorder(userPreferences, frequency, channel.getSystem(), channel.getSite());
+                    case P25_PHASE2 -> new P25P2CallSequenceRecorder(userPreferences, frequency, channel.getSystem(), channel.getSite());
+                    case DMR -> new DMRCallSequenceRecorder(userPreferences, frequency, channel.getSystem(), channel.getSite());
+                    case NXDN -> new NXDNCallSequenceRecorder(userPreferences, frequency, channel.getSystem(), channel.getSite());
+                    default -> null;
+                };
+            if(recorder != null) recorderModules.add(new io.github.dsheirer.audio.codec.mbe.AsyncMbeRecorder(recorder, aliases, allMbe));
+        }
         return recorderModules;
     }
 

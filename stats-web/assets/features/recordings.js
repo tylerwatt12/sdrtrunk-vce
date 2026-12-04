@@ -1527,6 +1527,7 @@ export function createRecordingsFeature(deps) {
     const state = String(transcript?.status || 'PENDING').toUpperCase();
     const message = state === 'COMPLETE' ?
       (transcript?.text ? `Transcribed ${dateTime(transcript.stored_at_ms)}` : 'No speech was returned.') :
+      state === 'SKIPPED' ? 'Transcription was not selected for this recording.' :
       state === 'FAILED' ? 'Transcription failed.' : state === 'DISABLED' ? 'Transcription is off.' :
       state === 'TOO_SHORT' || transcript?.too_short ? 'Call is shorter than the minimum length.' :
       state === 'PENDING' ? 'Pending transcription.' : prettify(state);

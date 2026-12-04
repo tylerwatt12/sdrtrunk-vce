@@ -1733,7 +1733,8 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
             }
 
             //Add recorders
-            processingChain.addModules(RecorderFactory.getRecorders(mUserPreferences, channel));
+            processingChain.addModules(RecorderFactory.getRecorders(mUserPreferences, channel,
+                mAliasModel.getAliasList(channel.getAliasListName())));
 
             //Set the samples source
             processingChain.setSource(source);

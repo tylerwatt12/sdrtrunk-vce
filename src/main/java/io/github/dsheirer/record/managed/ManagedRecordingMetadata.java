@@ -50,8 +50,24 @@ record ManagedRecordingMetadata(long startMs, long endMs, long durationMs, long 
                                 List<ManagedRecordingCatalog.Site> observedSites,
                                 List<ManagedRecordingCatalog.Member> patchMembers,
                                 CompletedToneSequence completedTones, List<AuxiliaryIdentifier> auxiliaryIdentifiers,
-                                List<String> sourceCallReferences, VoiceCallQuality voiceCallQuality)
+                                List<String> sourceCallReferences, VoiceCallQuality voiceCallQuality, boolean transcribeRecordings)
 {
+    ManagedRecordingMetadata(long startMs, long endMs, long durationMs, long sizeBytes,
+                                String relativePath, String systemKey, String channelId, long aliasListId,
+                                int protocol, int callType, int voiceType, Integer sourceId,
+                                Integer sourceHomeWacn, Integer sourceHomeSystem, Integer sourceHomeId,
+                                Integer targetId, Integer targetHomeWacn, Integer targetHomeSystem,
+                                Integer targetHomeId, Long frequencyHz, Integer timeslot,
+                                Integer nac, Integer toneKind, String tone,
+                                ManagedRecordingCatalog.Site winnerSite,
+                                List<ManagedRecordingCatalog.Site> observedSites,
+                                List<ManagedRecordingCatalog.Member> patchMembers,
+                                CompletedToneSequence completedTones, List<AuxiliaryIdentifier> auxiliaryIdentifiers,
+                                List<String> sourceCallReferences, VoiceCallQuality voiceCallQuality)
+    {
+        this(startMs, endMs, durationMs, sizeBytes, relativePath, systemKey, channelId, aliasListId, protocol, callType, voiceType, sourceId, sourceHomeWacn, sourceHomeSystem, sourceHomeId, targetId, targetHomeWacn, targetHomeSystem, targetHomeId, frequencyHz, timeslot, nac, toneKind, tone, winnerSite, observedSites, patchMembers, completedTones, auxiliaryIdentifiers, sourceCallReferences, voiceCallQuality, true);
+    }
+
     ManagedRecordingMetadata
     {
         auxiliaryIdentifiers = auxiliaryIdentifiers != null ? List.copyOf(auxiliaryIdentifiers) : List.of();
@@ -201,7 +217,7 @@ record ManagedRecordingMetadata(long startMs, long endMs, long durationMs, long 
             integer(identifiers, Form.NETWORK_ACCESS_CODE), tone != null ? tone.kind() : null,
             tone != null ? tone.value() : null, winningSite,
             List.copyOf(sites), List.copyOf(members), call.completedToneSequence(),
-            auxiliaryIdentifiers(identifiers), call.sourceCallReferences(), winner.voiceCallQuality());
+            auxiliaryIdentifiers(identifiers), call.sourceCallReferences(), winner.voiceCallQuality(), call.resolvedPolicy().transcribeRecordings());
     }
 
     /** Runs on the recording-file worker after audio is saved, not on decoder callbacks. */

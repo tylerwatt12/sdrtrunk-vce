@@ -339,6 +339,20 @@ public final class CurrentFormatTestDatabase
         return true;
     }
 
+    /** New recording choices have safe defaults; keep every older alias field in the preservation comparison. */
+    static boolean addedAliasRecordingOption(String table, ResultSet rows, int column) throws SQLException
+    {
+        if(!table.equals("alias")) return false;
+        String name = rows.getMetaData().getColumnName(column);
+        if(!name.equals("record_mbe") && !name.equals("transcribe_recordings")) return false;
+        Object value = rows.getObject(column);
+        org.junit.jupiter.api.Assertions.assertTrue(value instanceof Integer || value instanceof Long,
+            "Alias recording choices must be non-null integers");
+        org.junit.jupiter.api.Assertions.assertEquals(name.equals("record_mbe") ? 0L : 1L,
+            ((Number)value).longValue(), "Existing alias recording defaults: " + name);
+        return true;
+    }
+
     /** Later declared additions are checked independently, rather than compared as historical columns. */
     static boolean addedHistoryColumn(String table, ResultSet rows, int column) throws SQLException
     {

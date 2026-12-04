@@ -809,6 +809,8 @@ class AliasAdminHttpControllerTest
             Map<String,Object> updatedAlias = new java.util.LinkedHashMap<>(
                 alias(aliasListId, "Dispatch Updated", true));
             updatedAlias.put("scan_list_ids", java.util.List.of(defaultScanListId, clevelandScanListId));
+            updatedAlias.put("record_mbe", true);
+            updatedAlias.put("transcribe_recordings", false);
             Map<String,Object> update = Map.of("edit_revision", service.getAlias(aliasId).editRevision(),
                 "alias", updatedAlias);
             JsonNode updated = json(send(client, jsonRequest(origin,
@@ -823,6 +825,8 @@ class AliasAdminHttpControllerTest
                 AliasAdminHttpController.ALIASES_PATH + "/" + aliasId).GET()));
             assertEquals("Dispatch Updated", live.at("/alias/name").textValue());
             assertTrue(live.at("/alias/recordable").booleanValue());
+            assertTrue(live.at("/alias/record_mbe").booleanValue());
+            assertFalse(live.at("/alias/transcribe_recordings").booleanValue());
             assertEquals(2, live.at("/alias/scan_list_ids").size());
 
             Map<String,Object> bulk = new java.util.LinkedHashMap<>();
@@ -830,6 +834,8 @@ class AliasAdminHttpControllerTest
             bulk.put("alias_ids", java.util.List.of(aliasId));
             bulk.put("group_operation", "set");
             bulk.put("group", "Fire Dispatch");
+            bulk.put("record_mbe", false);
+            bulk.put("transcribe_recordings", true);
             bulk.put("stream_operation", "add");
             bulk.put("broadcast_configuration_ids", java.util.List.of(primary.getConfigurationId()));
             JsonNode bulkResult = json(send(client, jsonRequest(origin, AliasAdminHttpController.BULK_PATH)
@@ -838,6 +844,8 @@ class AliasAdminHttpControllerTest
             live = json(send(client, request(origin,
                 AliasAdminHttpController.ALIASES_PATH + "/" + aliasId).GET()));
             assertEquals("Fire Dispatch", live.at("/alias/group").textValue());
+            assertFalse(live.at("/alias/record_mbe").booleanValue());
+            assertTrue(live.at("/alias/transcribe_recordings").booleanValue());
             assertEquals(primary.getConfigurationId(),
                 live.at("/alias/broadcast_configuration_ids/0").textValue());
 

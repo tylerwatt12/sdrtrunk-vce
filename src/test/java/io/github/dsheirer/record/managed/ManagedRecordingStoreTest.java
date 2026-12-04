@@ -38,6 +38,30 @@ class ManagedRecordingStoreTest
     Path temporary;
 
     @Test
+    void excludedCallIsPersistedAsSkippedAndNeverEntersThePendingIndex() throws Exception
+    {
+        Path database = temporary.resolve("skipped.sqlite"), root = temporary.resolve("skipped-audio");
+        Files.createDirectories(root);
+        try(var store = new ManagedRecordingStore(database, root))
+        {
+            var item = new ManagedRecordingMetadata(1000, 2000, 1000L, 5L, "skipped.mp3", "county",
+                "channel", 7L, 1, ManagedRecordingCatalog.CALL_GROUP, ManagedRecordingCatalog.VOICE_CLEAR,
+                501, null, null, null, 7001, null, null, null,
+                851012500L, 1, 0x293, null, null, null, List.of(), List.of(), null,
+                List.of(), List.of(), null, false);
+            save(store, root, item);
+            assertEquals("skipped", store.transcription(1L).status());
+            assertEquals(0L, store.nextPendingTranscription(0L, 0L));
+            assertFalse(store.retryTranscription(1L));
+            assertTrue(Files.isRegularFile(root.resolve("skipped.mp3")));
+            try(var connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+                var sql = connection.createStatement();
+                var rows = sql.executeQuery("SELECT transcription_status FROM recording_call WHERE id=1"))
+            { assertTrue(rows.next()); assertEquals("skipped", rows.getString(1)); }
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void pageMetadataUsesFiveReadsAndOneSnapshotAcrossConcurrentChanges() throws Exception
     {

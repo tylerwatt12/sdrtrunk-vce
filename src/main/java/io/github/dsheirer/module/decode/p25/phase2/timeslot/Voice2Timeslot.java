@@ -61,13 +61,19 @@ public class Voice2Timeslot extends AbstractVoiceTimeslot
     {
         if(mVoiceFrames == null)
         {
-            mVoiceFrames = new ArrayList<>();
-            mVoiceFrames.add(getMessage().getSubMessage(FRAME_1_START, FRAME_1_START + FRAME_LENGTH));
-            mVoiceFrames.add(getMessage().getSubMessage(FRAME_2_START, FRAME_2_START + FRAME_LENGTH));
-            return mVoiceFrames;
+            mVoiceFrames = copyVoiceFrames();
         }
 
         return mVoiceFrames;
+    }
+
+    /** Independent worker-owned frames without the audio decoder's lazy-cache monitor. */
+    @Override public List<BinaryMessage> copyVoiceFrames()
+    {
+        List<BinaryMessage> frames = new ArrayList<>();
+        frames.add(getMessage().getSubMessage(FRAME_1_START, FRAME_1_START + FRAME_LENGTH));
+        frames.add(getMessage().getSubMessage(FRAME_2_START, FRAME_2_START + FRAME_LENGTH));
+        return frames;
     }
 
     /**

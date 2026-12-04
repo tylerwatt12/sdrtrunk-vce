@@ -58,6 +58,10 @@ class ManagedRecordingTranscriptionServiceTest
         {
             insertCall(database, root, 1L, 400L);
             insertCall(database, root, 2L, 800L);
+            insertCall(database, root, 3L, 800L);
+            try(var connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+                var statement = connection.createStatement())
+            { statement.executeUpdate("UPDATE recording_call SET transcription_status='skipped' WHERE id=3"); }
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/audio/transcriptions";
             var settings = new ManagedRecordingTranscriptionService.Settings(true, url, "test-model", "", 500L);
             try(ManagedRecordingTranscriptionService service = new ManagedRecordingTranscriptionService(catalog,
@@ -69,6 +73,9 @@ class ManagedRecordingTranscriptionServiceTest
                 assertEquals("A clear radio call", catalog.transcription(2L).text());
                 assertEquals("pending", catalog.transcription(1L).status());
                 assertEquals(1, requests.get());
+                assertEquals("skipped", catalog.transcription(3L).status());
+                assertEquals(0L, catalog.nextPendingTranscription(2L, 500L));
+                assertTrue(Files.isRegularFile(root.resolve("3.mp3")));
             }
         }
         finally

@@ -550,6 +550,7 @@ class MigrationContentTest
                     List<String> fields = new ArrayList<>();
                     for(int index = 1; index <= rows.getMetaData().getColumnCount(); index++)
                     {
+                        if(CurrentFormatTestDatabase.addedAliasRecordingOption(table, rows, index)) continue;
                         String column = rows.getMetaData().getColumnName(index);
                         if(addedFormat63Column(table,column)) continue;
                         if(CurrentFormatTestDatabase.addedHistoryColumn(table, rows, index) ||

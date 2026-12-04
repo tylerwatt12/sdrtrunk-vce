@@ -54,7 +54,7 @@ class ManagedRecordingQualityMigrationTest
             assertEquals(before, contents(connection));
             var expectedColumns = new ArrayList<>(beforeColumns);
             expectedColumns.addAll(QUALITY_COLUMNS);
-            assertEquals(expectedColumns, columns(connection), "Only six optional quality columns are added");
+            assertEquals(expectedColumns, columns(connection), "Only quality columns are appended");
             var afterSchema = schema(connection);
             assertEquals(beforeSchema.keySet(), afterSchema.keySet(), "No table, index or trigger is added");
             beforeSchema.forEach((name, ddl) -> {
@@ -145,7 +145,9 @@ class ManagedRecordingQualityMigrationTest
             statement.execute(ManagedRecordingSchema.ddlForFormat(11).get("recording_call"));
             for(String column: ManagedRecordingSchema.VOICE_QUALITY_COLUMNS)
                 statement.execute("ALTER TABLE recording_call ADD COLUMN " + column);
-            assertEquals(schema(nativeColumns).get("recording_call"), schema(left).get("recording_call"));
+            assertEquals(schema(nativeColumns).get("recording_call").replace(
+                "transcription_status IN('pending','complete','failed')",
+                "transcription_status IN('pending','complete','failed','skipped')"), schema(left).get("recording_call"));
             assertEquals(columnLayout(nativeColumns), columnLayout(left));
             assertEquals(1, scalar(left, "SELECT strict FROM pragma_table_list WHERE name='recording_call'"));
             assertEquals(0, scalar(left, "PRAGMA writable_schema"));
