@@ -95,7 +95,7 @@ async function checkGuides(assetsRoot) {
   assert.equal(createGuideDefinition('topics').version, 3);
   assert.equal(createGuideDefinition('map').version, 3);
   assert.equal(createGuideDefinition('network-visualizer').version, 4);
-  assert.equal(createGuideDefinition('admin').version, 3);
+  assert.equal(createGuideDefinition('admin').version, 4);
   assert.equal(createGuideDefinition('missing-page'), null);
   const prepared = [];
   const released = [];
@@ -1467,10 +1467,10 @@ async function checkGuides(assetsRoot) {
   assert.equal(healthOverview.options.onChoice('computer'), false, 'A replaced overview cannot reopen another chapter.');
   assert.equal(adminChapter.shown.length, shownBeforeStaleChoice);
   adminChapter.finish();
-  assert.ok([...adminChapter.stored.keys()].some(key => /:admin:3$/.test(key)),
+  assert.ok([...adminChapter.stored.keys()].some(key => /:admin:4$/.test(key)),
     'Completing a chapter records one shared Administration guide version.');
-  const adminMemoryKey = [...adminChapter.stored.keys()].find(key => /:admin:3$/.test(key));
-  adminChapter.stored.set(adminMemoryKey.replace(/:admin:3$/, ':welcome:1'), '1');
+  const adminMemoryKey = [...adminChapter.stored.keys()].find(key => /:admin:4$/.test(key));
+  adminChapter.stored.set(adminMemoryKey.replace(/:admin:4$/, ':welcome:1'), '1');
   adminChapter.context.adminTab = 'activity';
   assert.equal(await adminChapter.controller.pageReady(), false,
     'Moving to another real Administration section does not trigger another automatic tour.');

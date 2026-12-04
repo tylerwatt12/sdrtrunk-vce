@@ -22,7 +22,7 @@ import { createActionWorkflow, actionFailureMessage } from './core/action-workfl
 import { createMySettingsWorkspace } from './features/my-settings.js?v=5';
 import { createStatusAlertControl, receiverHealthDisabledCodesForSave } from './core/preference-controls.js?v=1';
 import { patchElementTree, reconcileKeyedChildren } from './core/dom-reconcile.js?v=1';
-import { createGuideController } from './guides/controller.js?v=50';
+import { createGuideController } from './guides/controller.js?v=51';
 import { adminSectionForStep } from './guides/pages/admin.js?v=3';
 import { createGuideSampleData } from './guides/sample-data.js?v=2';
 import { getAliasesGuideData } from './guides/aliases-presentation.js?v=3';
@@ -344,10 +344,6 @@ const ALIAS_BULK_REQUEST_TIMEOUT_MS = 60_000;
 let serviceStatus = null;
 let serviceStatusRequestPending = false;
 let serviceStatusConsecutiveFailures = 0;
-let alertPushEnabled = null;
-let alertTopicsAvailabilityRefreshedAt = 0;
-let alertTopicsAvailabilityVersion = 0;
-let alertTopicsAvailabilityRequest = null;
 let webClientReloadAttempted = false;
 let activeReadOnlyModal = null;
 let aliasEditorSelection = new Set();
@@ -863,7 +859,6 @@ function updateNavigationAccess() {
     const definition = applicationRoutes?.[link.dataset.view];
     const administratorOnly = String(definition?.access || '').startsWith('admin');
     link.hidden = administratorOnly && locked ||
-      link.dataset.view === 'topics' && alertPushEnabled === false ||
       link.dataset.view === 'network-visualizer' && !p25VisualizerMenuAvailable();
     link.classList.toggle('access-locked', locked);
     const lock = link.querySelector('.nav-lock');
@@ -878,30 +873,6 @@ function updateNavigationAccess() {
   const supportReport = document.getElementById('support-report-indicator');
   if (supportReport) supportReport.hidden = !(accessSession.tier === 'ADMIN' &&
     capabilityAllowed(ACCESS_CAPABILITIES.ADMIN_SETTINGS));
-}
-
-function updateAlertPushEnabled(enabled) {
-  if (typeof enabled !== 'boolean') return;
-  alertPushEnabled = enabled;
-  alertTopicsAvailabilityVersion += 1;
-  alertTopicsAvailabilityRefreshedAt = Date.now();
-  updateNavigationAccess();
-}
-
-function refreshAlertTopicsNavigation(force = false) {
-  if (document.hidden || alertTopicsAvailabilityRequest) return alertTopicsAvailabilityRequest;
-  if (!force && alertTopicsAvailabilityRefreshedAt &&
-      Date.now() - alertTopicsAvailabilityRefreshedAt < 60_000) return Promise.resolve();
-  alertTopicsAvailabilityRefreshedAt = Date.now();
-  const version = alertTopicsAvailabilityVersion;
-  alertTopicsAvailabilityRequest = requestJson('/api/v1/alerts/topics', {
-    csrf: false, page: false, timeoutMs: 5_000
-  }).then((snapshot) => {
-    if (version === alertTopicsAvailabilityVersion) updateAlertPushEnabled(snapshot?.enabled);
-  }).catch(() => {
-    // A failed availability check does not change the last confirmed notification setting.
-  }).finally(() => { alertTopicsAvailabilityRequest = null; });
-  return alertTopicsAvailabilityRequest;
 }
 
 function updateAccessControls() {
@@ -8306,7 +8277,7 @@ async function prepareAdministrationGuideSample(section, context) {
   if (!allowed) throw new Error('The Administration section is unavailable.');
   const parent = captureRenderContext();
   const { createAdministrationGuideData, ADMINISTRATION_GUIDE_IDS } =
-    await import('./guides/administration-data.js?v=4');
+    await import('./guides/administration-data.js?v=5');
   if (context.signal.aborted || !context.isCurrent() || !renderIsCurrent(parent)) return () => {};
   const controller = new AbortController();
   const resources = createAdministrationGuideResources(controller.signal);
@@ -8388,7 +8359,7 @@ async function prepareAdministrationGuideSample(section, context) {
       support: '.support-report-form', 'remote-support': '[data-remote-support]',
       'call-matching': '.call-matching-workspace', 'tuner-allocation': '.tuner-allocation-workspace',
       recordings: '.recordings-mode-choices', 'audio-quality': '.operational-preference-card',
-      transcription: '.recordings-admin', 'push-setup': '.alerts-workspace',
+      transcription: '.recordings-admin', notifications: '.ui-settings-page',
       activity: '.operational-preference-card', 'retained-statistics': '.retained-statistics-page',
       'remote-links': '.remote-links-page', 'protocol-p25': '.p25-overrides-workspace',
       display: '.receiver-settings', users: '.admin-account-grid', access: '.admin-access-gate'
@@ -8532,7 +8503,7 @@ async function prepareWorkspaceGuideSample(view, section, context) {
     ] : visualizerTour ? [
       import('./features/network-visualizer/index.js?v=75'), import('./guides/network-visualizer-presentation.js?v=2')
     ] : topics ? [
-      import('./features/alerts.js?v=25'), import('./guides/topics-presentation.js?v=1')
+      import('./features/alerts.js?v=26'), import('./guides/topics-presentation.js?v=2')
     ] : scanner ? [
       Promise.resolve(null), import('./guides/scanner-presentation.js?v=7')
     ] : main ? [
@@ -8612,7 +8583,7 @@ async function prepareWorkspaceGuideSample(view, section, context) {
         { ...renderContext, signal: context.signal }, 'public', {
           guideMode: true, guideDevice: sample.guideDevice, requestJson: sampleRequest,
           selectedTopic: '', selectedAlert: '', openReadOnlyModal: openSampleModal,
-          confirmAction: async () => false, onPushEnabledChanged: () => {}
+          confirmAction: async () => false
         }));
       workspace.element.dataset.guideExample = 'topics';
       const heading = pageHeader('Topics', 'Follow alerts published by this VCE installation');
@@ -32431,7 +32402,6 @@ function alertsWorkspaceDependencies(renderContext, view, overrides = {}) {
     canViewRadio: () => capabilityAllowed(ACCESS_CAPABILITIES.RADIO),
     canViewRecordings: () => capabilityAllowed(ACCESS_CAPABILITIES.RECORDINGS),
     identityPicker: activityIdentityPicker, createId: randomLiveClientId, signal: renderContext.signal, view,
-    onPushEnabledChanged: updateAlertPushEnabled,
     selectedTopic: route.get('topic') || '', selectedAlert: route.get('alert') || '',
     onTopicSelected: view === 'manage' ? (id) => {
       if (id) route.set('topic', String(id));
@@ -32443,7 +32413,7 @@ function alertsWorkspaceDependencies(renderContext, view, overrides = {}) {
 }
 
 async function alertsWorkspace(renderContext, view, overrides = {}) {
-  const { createAlertsWorkspace } = await import('./features/alerts.js?v=25');
+  const { createAlertsWorkspace } = await import('./features/alerts.js?v=26');
   if (!renderIsCurrent(renderContext)) return;
   return createAlertsWorkspace(alertsWorkspaceDependencies(renderContext, view, overrides));
 }
@@ -36377,8 +36347,8 @@ function adminSettingsGroups() {
         description: 'Create transcripts for managed recordings and monitor progress.' }
     ] },
     { label: 'Alerts', items: [
-      { id: 'push-setup', label: 'Push setup', icon: 'network-visualizer', capability: ACCESS_CAPABILITIES.ADMIN_SETTINGS,
-        description: 'Connect notification delivery for devices subscribed to this VCE installation.' }
+      { id: 'notifications', label: 'Notifications', icon: 'network-visualizer', capability: ACCESS_CAPABILITIES.ADMIN_SETTINGS,
+        description: 'Configure email, Pushover and browser notification delivery.' }
     ] },
     { label: 'Activity & storage', items: [
       { id: 'activity', label: 'Activity settings', icon: 'activity', capability: ACCESS_CAPABILITIES.ADMIN_SETTINGS,
@@ -36488,13 +36458,12 @@ async function renderAdmin(options = {}) {
   }
   else if (active === 'remote-links') await renderAdminRemoteLinks(renderContext);
   else if (active === 'encryption-keys') await renderAdminEncryptionKeys(renderContext);
-  else if (active === 'push-setup') {
-    const workspace = await alertsWorkspace(renderContext, 'setup', renderContext.guideData ? {
-      guideMode: true, requestJson, onPushEnabledChanged: () => {}
-    } : {});
-    if (!workspace) return;
-    content.append(workspace.element);
-    registerConnection(workspace);
+  else if (active === 'notifications') {
+    const { createNotificationSettings } = await import('./features/notifications.js?v=1');
+    if (!renderIsCurrent(renderContext)) return;
+    const workspace = createNotificationSettings({ ...alertsWorkspaceDependencies(renderContext, 'manage'),
+      ...(renderContext.guideData ? { guideMode: true, requestJson } : {}) });
+    body.append(workspace.element); registerConnection(workspace);
   }
   else if (active === 'operations') await renderAdminOperationalPreferences(renderContext);
   else if (active === 'audio-quality') {
@@ -36743,7 +36712,6 @@ function reloadForWebClientRevision(revision) {
 
 async function loadStatus(refreshCurrentView = false) {
   const previousSignature = loggingAvailabilitySignature();
-  void refreshAlertTopicsNavigation();
   if (accessSessionAvailable && !capabilityAllowed(ACCESS_CAPABILITIES.DASHBOARD)) {
     clearServiceStatus();
     updateNavigationAccess();
@@ -37076,7 +37044,6 @@ initializeAccessControls();
 initializeNavigation();
 initializePlaybackHeader();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void refreshAlertTopicsNavigation(true);
 });
 initialPageDeadline = performance.now() + 10_000;
 refreshAccessSession(false)

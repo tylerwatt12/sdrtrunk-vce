@@ -46,7 +46,7 @@ const administration = [
   ['recordings', '.recordings-admin', 'Managed'],
   ['audio-quality', '.operational-preferences', 'MP3 encoding'],
   ['transcription', '.recordings-admin', 'Transcription'],
-  ['push-setup', '.alerts-workspace', 'Awaiting approval'],
+  ['notifications', '.ui-settings-page', 'Email (SMTP)'],
   ['activity', '.operational-preferences', 'Saved activity'],
   ['retained-statistics', '.retained-statistics-page', 'Saved data'],
   ['remote-links', '.remote-links-page', 'Regional receiver'],

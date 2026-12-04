@@ -23,7 +23,6 @@ const contracts = [
   ["anonymous alert device persistence", "alerts-device-storage.test.js", "stats-web/assets/features/alerts-device-storage.js"],
   ["Direct push renewal", "alerts-direct.test.js", "stats-web/assets/features/alerts-direct.js"],
   ["push worker credential persistence", "alerts-worker-storage.test.js", "stats-web/assets/features/alerts-worker-storage.js"],
-  ["alert enrollment QR codes", "alerts-qr.test.js", "stats-web/assets/features/alerts-qr.js"],
   ["channel editor composition", "channel-editor.test.js", "stats-web/assets/app.js"],
   ["frontend foundation", "frontend-foundation.test.js", "stats-web/assets/core"],
   ["shared preference controls", "preference-controls.test.js", "stats-web/assets/core/preference-controls.js"],

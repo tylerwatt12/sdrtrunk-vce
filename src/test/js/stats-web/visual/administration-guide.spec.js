@@ -12,7 +12,7 @@ const chapters = [
   ['remote-support', 'Remote Support', /Allow remote support/], ['call-matching', 'Call matching', /Regional Fire/],
   ['tuner-allocation', 'Tuner allocation', /RTL-SDR 1/], ['recordings', 'Recording settings', /Managed/],
   ['audio-quality', 'Audio quality', /Tone detection/], ['transcription', 'Transcription', /Transcription progress/],
-  ['push-setup', 'Push setup', /Awaiting approval/], ['activity', 'Activity settings', /Save activity summaries/],
+  ['notifications', 'Notifications', /Email \(SMTP\)/], ['activity', 'Activity settings', /Save activity summaries/],
   ['retained-statistics', 'Saved data cleanup', /Choose data/], ['remote-links', 'Remote Links', /Field receiver/],
   ['protocol-p25', 'P25 band plans', /County P25/], ['display', 'Display settings', /Live timing/],
   ['users', 'Web accounts', /example.listener/], ['access', 'Page access', /Pages & features/]

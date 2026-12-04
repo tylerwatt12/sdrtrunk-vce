@@ -46,9 +46,9 @@ async function installAlerts(page, { guest = false, theme = 'light' } = {}) {
       { value: 'HZ_1000_00', label: 'TONE 1000.00' }, { value: 'HZ_382_30', label: 'TONE 382.30', analog_only: true },
       { value: 'HZ_3487_00', label: 'TONE 3487.00', analog_only: true }],
     dcs_codes: [{ value: 'N023', label: 'DCS 023' }] },
-    config: { revision: 1, enabled: true, mode: 'proxy', site_url: '', sender_label: 'VCE installation', registration: { status: 'approved', sender_id: 'synthetic-sender' } },
-    writes: [], requests: [], pending: [], enrollmentStatus: 'pending', publicMode: 'proxy', publicReady: true,
-    deviceMode: 'proxy', deviceStatus: 'connected', deviceTopics: ['fire'],
+    config: { revision: 1, enabled: true, mode: 'direct', site_url: '', sender_label: 'VCE installation', registration: { status: 'approved', sender_id: 'synthetic-sender' } },
+    writes: [], requests: [], pending: [], enrollmentStatus: 'pending', publicMode: 'direct', publicReady: true,
+    deviceMode: 'direct', deviceStatus: 'connected', deviceTopics: ['fire'],
     holdTopic: false, holdRuleTest: false, ruleTestFailure: false, localExpiry: false, enrollmentOutage: false,
     enrollmentChecks: 0, registrationFailure: false, publicTestFailure: false, configSaveFailure: false };
   await page.route('**/api/v1/**', async route => {
@@ -84,22 +84,6 @@ async function installAlerts(page, { guest = false, theme = 'light' } = {}) {
         json: { error: { message: 'Push settings could not be saved. Try again.' } } });
       state.config = { ...state.config, ...value, revision: state.config.revision + 1 }; return data(state.config);
     }
-    if (p === '/api/v1/admin/alerts/public-test') {
-      const value = request.postDataJSON(); state.writes.push({ p, value });
-      const finish = () => state.publicTestFailure ? route.fulfill({ status: 503,
-        json: { error: { message: 'Public checker unavailable. Try again.' } } }) :
-        data({ public_access: { status: 'passed', checked_url: value.site_url, message: 'Public access passed.' }, test_token: 'synthetic-proof' });
-      if (state.holdPublicTest) { state.pending.push(finish); return; }
-      return finish();
-    }
-    if (p === '/api/v1/admin/alerts/registration') {
-      if (request.method() !== 'GET') {
-        state.writes.push({ p, method: request.method(), value: request.postDataJSON() });
-        if (state.registrationFailure) return route.fulfill({ status: 503, json: { error: { message: 'Approval service unavailable. Try again.' } } });
-        state.config.registration = { sender_id: 'synthetic-sender', status: request.method() === 'POST' ? 'pending' : 'deregistered' };
-      }
-      return data(state.config.registration);
-    }
     if (p === '/api/v1/alerts/topics') return data({ topics: state.topics.filter(topic => topic.visible), mode: state.publicMode,
       enabled: state.config.enabled, push_enabled: state.config.enabled && state.publicReady,
       vapid_public_key: state.publicMode === 'direct' ? 'AQID' : '' });
@@ -108,18 +92,7 @@ async function installAlerts(page, { guest = false, theme = 'light' } = {}) {
       title: 'Earlier fire alert', body: 'An older alert reached by notification.', created_at_ms: 1760000000000 });
     if (p === '/api/v1/alerts/enrollments') {
       const value = request.postDataJSON(); state.writes.push({ p, value });
-      if (state.publicMode === 'direct') return data({ device_id: 'synthetic-device', manage_token: 'synthetic-manage-token',
-        status: state.deviceStatus, mode: 'direct' });
-      return data({ id: 'synthetic-enrollment', manage_token: 'synthetic-manage-token', status: 'pending',
-        enrollment_url: 'https://radioresolve.example.net/enroll?code=demo-id.demo-pairing-code-22', code: 'demo-id.demo-pairing-code-22',
-        expires_at_ms: state.localExpiry ? Date.parse('2026-10-01T11:59:59Z') : Date.parse('2026-10-01T12:15:00Z') });
-    }
-    if (p === '/api/v1/alerts/enrollments/synthetic-enrollment') {
-      state.enrollmentChecks++;
-      if (state.enrollmentOutage) return route.fulfill({ status: 503, json: { error: { message: 'Temporarily unavailable.' } } });
-      return data({ id: 'synthetic-enrollment', status: state.enrollmentStatus,
-      device_id: state.enrollmentStatus === 'completed' ? 'synthetic-device' : '', enrollment_url: 'https://radioresolve.example.net/enroll?code=demo-id.demo-pairing-code-22', code: 'demo-id.demo-pairing-code-22',
-      topic_ids: state.deviceTopics });
+      return data({ device_id: 'synthetic-device', manage_token: 'synthetic-manage-token', status: state.deviceStatus, mode: 'direct' });
     }
     if (p === '/api/v1/alerts/subscriptions/me') {
       if (request.method() === 'DELETE') { state.writes.push({ p, method: 'DELETE' }); return data({ status: 'disconnected' }); }
@@ -179,23 +152,11 @@ for (const [theme, width] of [['light', 1280], ['light', 320]]) {
     }
   });
 
-  test(`push setup form spacing survives dirty busy and error states in ${theme} at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await installAlerts(page, { theme });
-    await page.goto('/app.html?view=admin&tab=push-setup');
-    const form = page.locator('.alerts-workspace form');
-    const before = await expectFormWorkflowGeometry(form, { modal: false });
-    const held = await holdFormWorkflowFailure(page, '**/api/v1/admin/alerts/config');
-    await page.getByRole('textbox', { name: 'VCE name', exact: true }).fill('Regional notification delivery');
-    await inspectAlertSaveStates(page, form, held, before, `alerts-push-${theme}-${width}`, false);
-  });
-
   test(`subscription form spacing survives dirty busy and error states in ${theme} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const { state } = await installAlerts(page, { guest: true, theme });
     state.deviceTopics = ['fire', 'paused'];
-    await page.addInitScript(() => localStorage.setItem('vce-alert-device-v1', JSON.stringify({
-      id: 'synthetic-device', manage_token: 'synthetic-manage-token', mode: 'proxy', status: 'connected' })));
+    await installDirectDevice(page);
     await page.goto('/app.html?view=topics');
     await page.getByRole('button', { name: 'Notification settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Alert subscription', exact: true });
@@ -239,248 +200,6 @@ for (const [theme, width] of [['light', 1280], ['light', 320]]) {
     await captureFormWorkflowEvidence(form, `alerts-alias-search-${theme}-${width}-error`);
   });
 }
-
-for (const [theme, width] of [['light', 1280], ['dark', 320]]) {
-  test(`globally disabled alerts replace management actions with Push setup in ${theme} at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    const { state, fixture } = await installAlerts(page, { theme });
-    state.config.enabled = false;
-    state.rules = [{ id: 'dispatch', name: 'Dispatch activity', topic_id: 'fire', enabled: true, trigger: 'call' }];
-    await page.goto('/app.html?view=alerts&topic=fire');
-    const workspace = page.locator('.alerts-workspace');
-    await expect(workspace).toContainText('Push notifications are disabled.');
-    await expect(workspace.getByRole('link', { name: 'Open Push setup', exact: true }))
-      .toHaveAttribute('href', /view=admin.*tab=push-setup/);
-    await expect(workspace.getByRole('button')).toHaveCount(0);
-    await expect(workspace.getByRole('navigation', { name: 'Topics', exact: true })).toHaveCount(0);
-    await expect(workspace).not.toContainText('Dispatch activity');
-    expect(state.writes).toEqual([]);
-    await expectNoHorizontalOverflow(page, ['.alerts-workspace']);
-    await auditScreenshot(page, `alerts-disabled-management-${theme}-${width}`, false);
-    expect(fixture.pageErrors).toEqual([]);
-  });
-
-  test(`globally disabled public Topics retain the device without history or connection work in ${theme} at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    const { state, fixture } = await installAlerts(page, { guest: true, theme });
-    state.config.enabled = false;
-    state.publicMode = state.deviceMode = 'direct';
-    await installDirectDevice(page, { missing: true });
-    await page.goto('/app.html?view=topics&topic=fire&alert=older-alert');
-    const workspace = page.locator('.alerts-workspace');
-    await expect(workspace).toContainText('Push notifications are disabled.');
-    if (theme === 'dark') {
-      if (await page.locator('html').getAttribute('data-theme') !== 'dark') {
-        await page.getByRole('button', { name: 'Use dark theme', exact: true }).click();
-      }
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    }
-    await expect(workspace.getByRole('button')).toHaveCount(0);
-    await expect(workspace.locator('.alerts-topic-card, .alerts-timeline')).toHaveCount(0);
-    expect(state.requests.filter(({ p }) => /^\/api\/v1\/alerts\/(history|subscriptions|enrollments)(?:\/|$)/.test(p))).toEqual([]);
-    expect(state.writes).toEqual([]);
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vce-alert-device-v1'))))
-      .toMatchObject({ id: 'synthetic-device', mode: 'direct', status: 'connected' });
-    expect(await page.evaluate(() => window.syntheticPermissionCalls)).toBe(0);
-    expect(await page.evaluate(() => window.syntheticUnsubscribeCalls)).toBe(0);
-    expect(await page.evaluate(() => window.syntheticWorkerMessages)).toEqual([]);
-    await expectNoHorizontalOverflow(page, ['.alerts-workspace']);
-    await auditScreenshot(page, `alerts-disabled-public-${theme}-${width}`, false);
-    expect(fixture.pageErrors).toEqual([]);
-  });
-}
-
-test('enabled alerts retain management and listener navigation while delivery awaits approval', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.publicReady = false;
-  state.config.registration = { status: 'pending', sender_id: 'synthetic-sender' };
-  state.rules = [{ id: 'dispatch', name: 'Dispatch activity', topic_id: 'fire', enabled: true, trigger: 'call' }];
-  await page.goto('/app.html?view=alerts');
-  await expect(page.getByRole('button', { name: 'New topic', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Edit topic', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Create alert rule', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Test alert rule: Dispatch activity', exact: true })).toBeEnabled();
-  await expect(page.locator('#primary-navigation a[data-view="topics"]')).toHaveJSProperty('hidden', false);
-  await expect(page.locator('.alerts-workspace')).not.toContainText('Push notifications are disabled.');
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('saving the global toggle updates listener navigation after success and restores management without a reload', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  await page.evaluate(() => { window.syntheticPushSettingsDocument = 'same-document'; });
-  const master = page.getByRole('checkbox', { name: 'Enable push notifications', exact: true });
-  const topicsLink = page.locator('#primary-navigation a[data-view="topics"]');
-  await expect(master).toBeChecked();
-  await expect(topicsLink).toHaveJSProperty('hidden', false);
-  await master.focus(); await master.press('Space');
-  await expect(master).toBeEnabled();
-  await expect(page.getByRole('textbox', { name: 'VCE name', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Direct', exact: true })).toBeDisabled();
-  await expect(topicsLink).toHaveJSProperty('hidden', false);
-  const save = page.getByRole('button', { name: 'Save settings', exact: true });
-  await expect(save).toBeEnabled();
-  await revealPrimaryAction(page, save);
-  state.configSaveFailure = true;
-  await save.click();
-  await expect(page.locator('.alerts-workspace').getByRole('alert')).toContainText('Push settings could not be saved. Try again.');
-  await expect(topicsLink).toHaveJSProperty('hidden', false);
-  expect(state.config.enabled).toBe(true);
-  state.configSaveFailure = false;
-  await save.click();
-  await expect(topicsLink).toHaveJSProperty('hidden', true);
-  expect(state.config.enabled).toBe(false);
-  await expect(master).not.toBeChecked();
-  await master.focus(); await master.press('Space');
-  await expect(page.getByRole('textbox', { name: 'VCE name', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Direct', exact: true })).toBeEnabled();
-  await expect(topicsLink).toHaveJSProperty('hidden', true);
-  await revealPrimaryAction(page, save);
-  await save.click();
-  await expect(topicsLink).toHaveJSProperty('hidden', false);
-  expect(state.config.enabled).toBe(true);
-  expect(state.writes.map(write => write.value.enabled)).toEqual([false, false, true]);
-  expect(await page.evaluate(() => window.syntheticPushSettingsDocument)).toBe('same-document');
-  await page.locator('#primary-navigation [data-nav-group="configuration"] > summary').click();
-  await page.locator('#primary-navigation a[data-view="alerts"]').click();
-  await expect(page.getByRole('button', { name: 'New topic', exact: true })).toBeVisible();
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('disabling Direct delivery saves without another public access test and locks dependent controls', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.config.mode = 'direct';
-  state.config.site_url = 'https://vce.example.net';
-  state.publicMode = state.deviceMode = 'direct';
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  const master = page.getByRole('checkbox', { name: 'Enable push notifications', exact: true });
-  await master.focus(); await master.press('Space');
-  await expect(page.getByRole('textbox', { name: 'VCE site URL', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Test public access', exact: true })).toBeDisabled();
-  const save = page.getByRole('button', { name: 'Save settings', exact: true });
-  await expect(save).toBeEnabled();
-  await revealPrimaryAction(page, save);
-  await save.click();
-  await expect(page.locator('#primary-navigation a[data-view="topics"]')).toHaveJSProperty('hidden', true);
-  expect(state.writes).toHaveLength(1);
-  expect(state.writes[0].p).toBe('/api/v1/admin/alerts/config');
-  expect(state.writes[0].value).toMatchObject({ enabled: false, mode: 'direct', site_url: 'https://vce.example.net' });
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('disabled cloud setup does not offer approval until push notifications are enabled', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.config.enabled = false;
-  state.config.registration = { status: 'unregistered', sender_id: '' };
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  const master = page.getByRole('checkbox', { name: 'Enable push notifications', exact: true });
-  await expect(master).not.toBeChecked();
-  await expect(master).toBeEnabled();
-  await expect(page.getByRole('textbox', { name: 'VCE name', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Direct', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Request approval', exact: true })).toHaveCount(0);
-  await master.focus(); await master.press('Space');
-  await expect(page.getByRole('button', { name: 'Request approval', exact: true })).toBeEnabled();
-  await expect(page.locator('#primary-navigation a[data-view="topics"]')).toHaveJSProperty('hidden', true);
-  expect(state.writes).toEqual([]);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('guest topics hide private names and connect through RadioResolve without an account', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 });
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  await page.goto('/app.html?view=topics');
-  await expect(page.getByRole('heading', { name: 'Topics', exact: true })).toBeVisible();
-  await expect(page.locator('.alerts-content')).not.toContainText('Administrator alerts');
-  await expect(page.locator('.alerts-content')).toContainText('Fire Tactical is active');
-  await auditScreenshot(page, 'topics-light-phone');
-  await expect(page.locator('.alerts-topic-card').filter({ hasText: 'Weather operations' }).getByRole('button', { name: 'Subscribe' })).toBeDisabled();
-  await page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await expect(dialog.getByRole('textbox')).toHaveCount(0);
-  await expect(dialog.getByRole('checkbox', { name: 'Pause notifications', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('checkbox', { name: 'Quiet hours', exact: true })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve' })).toBeVisible();
-  await auditScreenshot(page, 'subscription-light-phone');
-  expect(state.writes[0].value.topic_ids).toEqual(['fire']);
-  expect(state.writes[0].value).not.toHaveProperty('prefs');
-  expect(state.writes[0].value).not.toHaveProperty('email');
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Subscribe', exact: true }).first().click();
-  await expect(page.getByRole('dialog').getByRole('link', { name: 'Continue on RadioResolve' })).toBeVisible();
-  await page.getByRole('dialog').getByText('Selected topics', { exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('checkbox', { name: 'Fire activity', exact: true })).toBeChecked();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Waiting for device', exact: true, includeHidden: true })).toBeDisabled();
-  await expectNoHorizontalOverflow(page, ['.alerts-workspace', '.read-only-modal']);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('Direct save waits for the exact URL proof and invalidates it on edit', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  const name = page.getByRole('textbox', { name: 'VCE name', exact: true });
-  await expect(name).toBeVisible();
-  await name.fill('Regional dispatch');
-  await page.getByRole('button', { name: 'Direct', exact: true }).click();
-  await expect(name).toBeVisible();
-  await expect(name).toHaveValue('Regional dispatch');
-  await expect(name).toHaveAttribute('maxlength', '80');
-  const save = page.getByRole('button', { name: 'Save settings', exact: true });
-  await expect(save).toBeDisabled();
-  await revealPrimaryAction(page, save);
-  await auditScreenshot(page, 'direct-setup-desktop', false);
-  const url = page.getByRole('textbox', { name: 'VCE site URL', exact: true });
-  await url.fill('https://vce.example.net:8443');
-  await page.getByRole('button', { name: 'Test public access', exact: true }).click();
-  await expect(save).toBeEnabled();
-  await url.fill('https://other.example.net');
-  await expect(save).toBeDisabled();
-  expect(state.config.mode).toBe('proxy');
-  await page.getByRole('button', { name: 'Test public access', exact: true }).click();
-  await name.fill('   ');
-  await save.click();
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  expect(state.writes.some(write => write.p === '/api/v1/admin/alerts/config')).toBe(false);
-  await name.fill('Regional dispatch');
-  await save.click();
-  const confirmation = page.getByRole('alertdialog', { name: 'Change delivery', exact: true });
-  await confirmation.getByRole('button', { name: 'Switch delivery', exact: true }).click();
-  await expect(page.locator('.alerts-workspace .ui-form-submit')).toBeHidden();
-  await expect(page.locator('.alerts-workspace')).not.toContainText('Settings saved.');
-  await expect(page.locator('.alerts-workspace form')).not.toHaveClass(/is-dirty/);
-  expect(state.writes.at(-1).value.test_token).toBe('synthetic-proof');
-  expect(state.writes.at(-1).value.site_url).toBe('https://other.example.net');
-  expect(state.writes.at(-1).value.sender_label).toBe('Regional dispatch');
-  await name.fill('Edited again');
-  await expect(page.locator('.alerts-workspace form')).toHaveClass(/is-dirty/);
-  await expect(page.locator('.alerts-workspace .ui-form-state')).toHaveText('Unsaved changes');
-  await expect(save).toBeVisible();
-  await expect(page.locator('.alerts-workspace')).not.toContainText('Settings saved.');
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('cloud approval saves the installation name and requests approval in one action', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.config.registration = { status: 'unregistered', sender_id: '' };
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  await expect(page.locator('.alerts-workspace')).toContainText('Sends push notifications through the cloud to your device. Choose this if you do not expose VCE for public access.');
-  await expect(page.locator('.alerts-workspace')).toContainText('Usage is subject to approval. Most requests are granted within 24 hours. Abuse is subject to ban.');
-  await expect(page.getByRole('textbox', { name: 'VCE site URL', exact: true })).toHaveCount(0);
-  await revealPrimaryAction(page, page.getByRole('button', { name: 'Request approval', exact: true }));
-  await auditScreenshot(page, 'cloud-delivery-desktop', false);
-  await page.getByRole('textbox', { name: 'VCE name', exact: true }).fill('Regional dispatch');
-  await page.getByRole('button', { name: 'Request approval', exact: true }).click();
-  await expect(page.locator('.alerts-workspace')).toContainText('Awaiting approval');
-  expect(state.writes.map(write => write.p)).toEqual(['/api/v1/admin/alerts/config', '/api/v1/admin/alerts/registration']);
-  expect(state.writes[1].value.sender_label).toBe('Regional dispatch');
-  await page.getByRole('button', { name: 'Check status', exact: true }).click();
-  expect(state.writes).toHaveLength(2);
-  await page.getByRole('textbox', { name: 'VCE name', exact: true }).fill('Updated dispatch');
-  await expect(page.locator('.alerts-workspace')).not.toContainText('Approval requested.');
-  await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeVisible();
-  expect(fixture.pageErrors).toEqual([]);
-});
 
 test('rule source selection progressively scopes protocol, system, and site and skips source for health', async ({ page }) => {
   const { state, fixture } = await installAlerts(page);
@@ -679,127 +398,6 @@ test('tone choices follow a source change and preserve an existing encoded tone 
   expect(fixture.pageErrors).toEqual([]);
 });
 
-test('approval failure retains the name and uses the new saved revision on retry', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.config.registration = { status: 'unregistered', sender_id: '' };
-  state.registrationFailure = true;
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  await page.getByRole('textbox', { name: 'VCE name', exact: true }).fill('Regional dispatch');
-  await page.getByRole('button', { name: 'Request approval', exact: true }).click();
-  await expect(page.locator('.alerts-workspace')).toContainText('Approval service unavailable. Try again.');
-  await expect(page.getByRole('textbox', { name: 'VCE name', exact: true })).toHaveValue('Regional dispatch');
-  state.registrationFailure = false;
-  await page.getByRole('button', { name: 'Request approval', exact: true }).click();
-  await expect(page.locator('.alerts-workspace')).toContainText('Awaiting approval');
-  expect(state.writes[2].value.revision).toBe(2);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('public access tests lock the form, reject duplicate requests and ignore stale URL proof', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.holdPublicTest = true;
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  await page.getByRole('button', { name: 'Direct', exact: true }).click();
-  const url = page.getByRole('textbox', { name: 'VCE site URL', exact: true });
-  const name = page.getByRole('textbox', { name: 'VCE name', exact: true });
-  const test = page.getByRole('button', { name: 'Test public access', exact: true });
-  const save = page.getByRole('button', { name: 'Save settings', exact: true });
-  await url.fill('https://vce.example.net');
-  await test.click();
-  await expect.poll(() => state.pending.length).toBe(1);
-  await expect(page.locator('.alerts-setup-layout').locator('..')).toHaveAttribute('aria-busy', 'true');
-  await expect(url).toBeDisabled();
-  await expect(name).toBeDisabled();
-  await expect(test).toBeDisabled();
-  await test.evaluate(control => control.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-  expect(state.writes.filter(write => write.p.endsWith('/public-test'))).toHaveLength(1);
-  // Simulate an external draft update while the old checker response is pending.
-  await url.evaluate(control => {
-    control.value = 'https://other.example.net';
-    control.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await expect(url).toBeDisabled();
-  await state.pending.shift()();
-  await expect(test).toBeEnabled();
-  await expect(save).toBeDisabled();
-  await expect(page.locator('.alerts-setup-layout').locator('..')).not.toHaveAttribute('aria-busy');
-  state.holdPublicTest = false;
-  await test.click();
-  await expect(save).toBeEnabled();
-  expect(state.writes.filter(write => write.p.endsWith('/public-test')).map(write => write.value.site_url))
-    .toEqual(['https://vce.example.net', 'https://other.example.net']);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('Direct public-test errors identify the unavailable checker and keep saving disabled', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page);
-  state.publicTestFailure = true;
-  await page.goto('/app.html?view=admin&tab=push-setup');
-  await page.getByRole('button', { name: 'Direct', exact: true }).click();
-  await page.getByRole('textbox', { name: 'VCE site URL', exact: true }).fill('https://vce.example.net');
-  await page.getByRole('button', { name: 'Test public access', exact: true }).click();
-  await expect(page.locator('.alerts-workspace')).toContainText('Public checker unavailable. Try again.');
-  await expect(page.getByRole('alert').filter({ hasText: 'Public checker unavailable. Try again.' })).toHaveAttribute('aria-live', 'assertive');
-  await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeDisabled();
-  expect(state.config.mode).toBe('proxy');
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-for (const terminal of ['expired', 'cancelled']) {
-  test(`a pending proxy link that becomes ${terminal} enables connection controls without a reload`, async ({ page }) => {
-    const { state, fixture } = await installAlerts(page, { guest: true });
-    await page.goto('/app.html?view=topics');
-    await page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-    await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Waiting for device', exact: true, includeHidden: true })).toBeDisabled();
-    state.enrollmentStatus = terminal;
-    await expect(dialog.getByRole('button', { name: 'Connect notifications', exact: true })).toBeEnabled();
-    await expect(dialog.getByRole('checkbox', { name: 'Fire activity', exact: true })).toBeEnabled();
-    state.enrollmentStatus = 'pending';
-    await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-    await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toBeVisible();
-    expect(state.writes.filter(write => write.p === '/api/v1/alerts/enrollments')).toHaveLength(2);
-    expect(fixture.pageErrors).toEqual([]);
-  });
-}
-
-test('local pairing expiry restores usable connection controls and replaces the expired QR with retry guidance', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  state.localExpiry = true;
-  await page.goto('/app.html?view=topics');
-  await page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog).toContainText('connection link expired');
-  await expect(dialog.getByRole('button', { name: 'Connect notifications', exact: true })).toBeEnabled();
-  await expect(dialog.getByRole('checkbox', { name: 'Fire activity', exact: true })).toBeEnabled();
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toHaveCount(0);
-  state.localExpiry = false;
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toBeVisible();
-  expect(state.writes.filter(write => write.p === '/api/v1/alerts/enrollments')).toHaveLength(2);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('a temporary pending enrollment outage retries the same session without an additional enrollment', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  state.enrollmentOutage = true;
-  await page.goto('/app.html?view=topics');
-  await page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog).toContainText('Retrying shortly');
-  await expect(dialog.getByRole('button', { name: 'Waiting for device', exact: true, includeHidden: true })).toBeDisabled();
-  state.enrollmentOutage = false;
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toBeVisible();
-  await expect.poll(() => state.enrollmentChecks, { timeout: 6000 }).toBeGreaterThanOrEqual(2);
-  await expect(dialog).not.toContainText('Retrying shortly');
-  expect(state.writes.filter(write => write.p === '/api/v1/alerts/enrollments')).toHaveLength(1);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  expect(fixture.pageErrors).toEqual([]);
-});
-
 test('topic save locks edits and dismissal, and a failure preserves its draft', async ({ page }) => {
   const { state, fixture } = await installAlerts(page);
   state.holdTopic = true;
@@ -833,61 +431,6 @@ test('a declined Direct permission request retains topic choices and shows how t
   await expect(dialog.getByRole('alert')).toContainText('Notifications are blocked');
   await expect(dialog.getByRole('checkbox', { name: 'Fire activity', exact: true })).toBeChecked();
   expect(state.writes).toHaveLength(0);
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('mode changes require confirmed disconnection before a new enrollment and preserve available choices', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  state.deviceMode = 'direct'; state.deviceTopics = ['fire', 'paused', 'administrator-alerts'];
-  await page.addInitScript(() => localStorage.setItem('vce-alert-device-v1', JSON.stringify({
-    id: 'synthetic-device', manage_token: 'synthetic-manage-token', mode: 'direct', status: 'connected' })));
-  await page.goto('/app.html?view=topics');
-  await page.getByRole('button', { name: 'Notification settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await expect(dialog.getByRole('button', { name: 'Disconnect before reconnecting', exact: true })).toBeDisabled();
-  await expect(dialog).not.toContainText('Administrator alerts');
-  await dialog.getByRole('button', { name: 'Disconnect & reconnect', exact: true }).click();
-  const confirmation = page.getByRole('alertdialog', { name: 'Reconnect notifications', exact: true });
-  await confirmation.getByRole('button', { name: 'Disconnect previous connection', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Connect notifications', exact: true })).toBeEnabled();
-  expect(state.writes).toHaveLength(1);
-  expect(state.writes[0].method).toBe('DELETE');
-  await expect(dialog.getByRole('checkbox', { name: 'Fire activity', exact: true })).toBeChecked();
-  await expect(dialog.getByRole('checkbox', { name: 'Pause notifications', exact: true })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve' })).toBeVisible();
-  expect(state.writes[1].value.topic_ids).toEqual(['fire']);
-  expect(state.writes[1].value).not.toHaveProperty('prefs');
-  expect(fixture.pageErrors).toEqual([]);
-});
-
-test('the Follow alert topics Subscribe button starts a fresh cloud connection after unsubscribe', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  await page.addInitScript(() => localStorage.setItem('vce-alert-device-v1', JSON.stringify({
-    id: 'synthetic-device', manage_token: 'synthetic-old-token', mode: 'proxy', status: 'connected' })));
-  await page.goto('/app.html?view=topics');
-  const introduction = page.locator('.alerts-public-sidebar > header');
-  await introduction.getByRole('button', { name: 'Notification settings', exact: true }).click();
-  let dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await expect(dialog.locator('.ui-form-submit')).toBeHidden();
-  await dialog.getByRole('button', { name: 'Unsubscribe this device', exact: true }).click();
-  await page.getByRole('alertdialog', { name: 'Unsubscribe device', exact: true })
-    .getByRole('button', { name: 'Unsubscribe', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('vce-alert-device-v1'))).toBeNull();
-  expect(state.writes).toEqual([{ p: '/api/v1/alerts/subscriptions/me', method: 'DELETE' }]);
-
-  await introduction.getByRole('button', { name: 'Subscribe', exact: true }).click();
-  dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await expect(dialog.getByRole('checkbox', { name: 'Fire activity', exact: true })).not.toBeChecked();
-  await dialog.getByRole('checkbox', { name: 'Fire activity', exact: true }).check();
-  expect(state.writes).toHaveLength(1);
-  await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toBeVisible();
-  await expect(dialog).toContainText('add VCE Notifications to your Home Screen');
-  await auditScreenshot(page, 'resubscribe-connect-notifications');
-  expect(state.writes).toHaveLength(2);
-  expect(state.writes[1]).toEqual({ p: '/api/v1/alerts/enrollments', value: { topic_ids: ['fire'] } });
   expect(fixture.pageErrors).toEqual([]);
 });
 
@@ -1074,31 +617,6 @@ test('reclaiming an expired Direct connection keeps management and offers renewa
   expect(fixture.pageErrors).toEqual([]);
 });
 
-test('an expired cloud subscription keeps topic saving and phone reconnect guidance without deletion or enrollment', async ({ page }) => {
-  const { state, fixture } = await installAlerts(page, { guest: true });
-  state.deviceStatus = 'reconnect_required';
-  state.deviceTopics = ['fire', 'paused', 'administrator-alerts'];
-  await page.addInitScript(() => localStorage.setItem('vce-alert-device-v1', JSON.stringify({
-    id: 'synthetic-device', manage_token: 'synthetic-manage-token', mode: 'proxy', status: 'connected' })));
-  await page.goto('/app.html?view=topics');
-  await page.getByRole('button', { name: 'Notification settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-  await expect(dialog.locator('.ui-form-submit')).toBeHidden();
-  await expect(dialog.getByRole('button', { name: 'Disconnect & reconnect', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('link', { name: 'RadioResolve notification settings', exact: true })).toHaveAttribute('href',
-    'https://radioresolve.com/vce-push/settings.php');
-  await expect(dialog.getByRole('img', { name: 'Scan to open RadioResolve notification settings', exact: true })).toBeVisible();
-  await dialog.getByRole('checkbox', { name: 'Fire activity', exact: true }).uncheck();
-  await expect(dialog.getByRole('button', { name: 'Save topics', exact: true })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Save topics', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  expect(state.writes).toHaveLength(1);
-  expect(state.writes[0].method).toBe('PUT');
-  expect(state.deviceTopics).toEqual(['paused', 'administrator-alerts']);
-  expect(state.writes[0].value).not.toHaveProperty('prefs');
-  expect(fixture.pageErrors).toEqual([]);
-});
-
 test('worker device credentials round-trip through browser IndexedDB and are removed on disconnect', async ({ page }) => {
   await installAlerts(page, { guest: true });
   await page.goto('/app.html?view=topics');
@@ -1216,69 +734,6 @@ test('rule builder preserves nested conditions and uses typed tone codes', async
 });
 
 for (const theme of ['light']) {
-  test(`delivery choices and the direct test fit a 320px phone in ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 700 });
-    const { fixture } = await installAlerts(page, { theme });
-    await page.goto('/app.html?view=admin&tab=push-setup');
-    await expect(page.getByRole('textbox', { name: 'VCE site URL', exact: true })).toHaveCount(0);
-    await expectNoHorizontalOverflow(page, ['.alerts-workspace']);
-    await auditScreenshot(page, 'cloud-delivery-' + theme + '-phone');
-    await page.getByRole('button', { name: 'Direct', exact: true }).click();
-    const url = page.getByRole('textbox', { name: 'VCE site URL', exact: true });
-    await url.fill('https://vce.example.net:8443');
-    await page.getByRole('button', { name: 'Test public access', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeEnabled();
-    await revealPrimaryAction(page, page.getByRole('button', { name: 'Save settings', exact: true }));
-    await expectNoHorizontalOverflow(page, ['.alerts-workspace', '.alerts-direct-test']);
-    await auditScreenshot(page, 'direct-delivery-' + theme + '-phone', false);
-    expect(fixture.pageErrors).toEqual([]);
-  });
-
-  test(`the transparent phone enrollment QR fits 320px and follows theme changes in ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 700 });
-    await installAlerts(page, { guest: true, theme });
-    await page.goto('/app.html?view=topics');
-    if (theme === 'dark') {
-      await page.getByRole('button', { name: 'Use dark theme', exact: true }).click();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    }
-    await page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Alert subscription' });
-    await dialog.getByRole('button', { name: 'Connect notifications', exact: true }).click();
-    const qr = dialog.getByRole('img', { name: 'Scan to connect a phone on RadioResolve', exact: true });
-    await expect(qr).toBeVisible();
-    await expect(qr).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(qr).toHaveCSS('filter', theme === 'dark' ? 'invert(1)' : 'none');
-    const pixels = await qr.evaluate(canvas => {
-      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-      const colors = new Set();
-      for (let index = 0; index < data.length; index += 4) colors.add([data[index], data[index + 1], data[index + 2], data[index + 3]].join(','));
-      return [...colors].sort();
-    });
-    expect(pixels).toEqual(['0,0,0,0', '0,0,0,255']);
-    const bounds = await qr.boundingBox();
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
-    await expect(dialog.getByRole('textbox', { name: 'Connection code', exact: true })).toHaveCount(0);
-    await dialog.getByText('Use a connection code', { exact: true }).click();
-    await expect(dialog.getByRole('textbox', { name: 'Connection code', exact: true })).toHaveValue('demo-id.demo-pairing-code-22');
-    await expect(dialog.getByRole('button', { name: 'Copy connection code', exact: true })).toBeEnabled();
-    await dialog.getByText('Use a connection code', { exact: true }).click();
-    if (process.env.ALERTS_AUDIT_DIR) {
-      await qr.screenshot({ path: path.join(process.env.ALERTS_AUDIT_DIR, 'phone-enrollment-qr-' + theme + '.png') });
-      await auditScreenshot(page, 'phone-enrollment-dialog-' + theme);
-    }
-    // Exercise the existing theme control while the same QR remains mounted.
-    await page.locator('#theme-toggle').evaluate(control => control.click());
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    await expect(qr).toHaveCSS('filter', nextTheme === 'dark' ? 'invert(1)' : 'none');
-    await expect(qr).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(dialog.getByRole('link', { name: 'Continue on RadioResolve', exact: true })).toHaveAttribute('href',
-      'https://radioresolve.example.net/enroll?code=demo-id.demo-pairing-code-22');
-    if (process.env.ALERTS_AUDIT_DIR) {
-      await qr.screenshot({ path: path.join(process.env.ALERTS_AUDIT_DIR, `phone-enrollment-qr-${theme}-to-${nextTheme}.png`) });
-    }
-  });
-
   test(`topics and rule editor fit a 320px phone in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     const { fixture } = await installAlerts(page, { theme });
@@ -1453,7 +908,7 @@ for (const [theme, width] of [['light', 1280], ['light', 320]]) {
     await expect(page.locator('.alerts-management-rules tbody tr[data-id="weather"]')).toContainText('Paused');
     await dispatch.click();
     const confirmation = page.getByRole('alertdialog', { name: 'Send test alert', exact: true });
-    await expect(confirmation).toContainText('This will send an alert to all users subscribed to the “Fire activity” topic.');
+    await expect(confirmation).toContainText('This will send an alert to the configured destinations and browsers subscribed to the “Fire activity” topic.');
     await expect(confirmation).toContainText('The title and text will start with “TEST: ”.');
     await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
     await expect(dispatch).toBeDisabled();
@@ -1475,13 +930,13 @@ for (const [theme, width] of [['light', 1280], ['light', 320]]) {
     await state.pending.shift()();
     const feedback = page.locator('.alerts-workspace > :is([role="status"], [role="alert"])');
     await expect(feedback).toHaveAttribute('aria-live', 'polite');
-    await expect(feedback).toHaveText('Test alert queued for subscribed users.');
+    await expect(feedback).toHaveText('Test alert queued for the topic’s destinations and subscribed browsers.');
     await expect(dispatch).toBeEnabled();
     await expect(weather).toBeEnabled();
     state.holdRuleTest = false;
     state.ruleTestFailure = true;
     await weather.click();
-    await expect(confirmation).toContainText('all users subscribed to the “Fire activity” topic');
+    await expect(confirmation).toContainText('the configured destinations and browsers subscribed to the “Fire activity” topic');
     await confirmation.getByRole('button', { name: 'Send test alert', exact: true }).click();
     await expect(feedback).toHaveText('Test alert could not be sent. Try the Test button again.');
     await expect(feedback).toHaveAttribute('role', 'alert');
@@ -1493,7 +948,7 @@ for (const [theme, width] of [['light', 1280], ['light', 320]]) {
     state.ruleTestFailure = false;
     await weather.click();
     await confirmation.getByRole('button', { name: 'Send test alert', exact: true }).click();
-    await expect(feedback).toHaveText('Test alert queued for subscribed users.');
+    await expect(feedback).toHaveText('Test alert queued for the topic’s destinations and subscribed browsers.');
     expect(state.writes).toHaveLength(3);
     expect(state.writes.slice(1)).toEqual(Array(2).fill({ p: '/api/v1/admin/alerts/rules/weather/test', method: 'POST', value: { revision: 7 } }));
     expect(state.revision).toBe(7);
@@ -1741,7 +1196,7 @@ test('inline public alerts expose only validated public entity actions and never
     { name: 'Disabled action', action: null, click_action: 'listen' },
     { name: 'Absent action' },
     { name: 'Administrator action', action: { kind: 'admin', entity_ref: { kind: 'admin', key: 'settings' } } },
-    { name: 'Injected channel action', action: { kind: 'channel', entity_ref: { kind: 'channel', key: '/?view=admin&tab=push-setup' } } }
+    { name: 'Injected channel action', action: { kind: 'channel', entity_ref: { kind: 'channel', key: '/?view=admin&tab=notifications' } } }
   ];
   await page.route('**/api/v1/alerts/history?**', route => route.fulfill({ json: { data: { items: scenarios.map((item, index) => ({
     id: 'event-' + index, topic_id: 'fire', title: item.name, body: 'Synthetic alert details.', created_at_ms: 1770000000000, ...item
@@ -1864,7 +1319,7 @@ test('inline alert details lazily link exact related activity and recordings wit
   expect(fixture.pageErrors).toEqual([]);
 });
 
-test('public inline alerts do not request protected related calls and preserve proxied alert content', async ({ page }) => {
+test('public inline alerts do not request protected related calls and preserve saved alert content', async ({ page }) => {
   const { state, fixture } = await installAlerts(page, { guest: true });
   await page.goto('/app.html?view=topics');
   const detail = page.locator('[data-alert-id="alert-1"]');
@@ -1926,4 +1381,15 @@ test('collapsing and leaving an inline alert aborts optional related requests an
   await expect(page.locator('.alerts-workspace')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(fixture.pageErrors).toEqual([]);
+});
+
+
+test('paused alerts keep rules and existing public history available without enabling browser delivery', async ({ page }) => {
+  const { state } = await installAlerts(page);
+  state.config.enabled = false;
+  await page.goto('/app.html?view=alerts');
+  await expect(page.getByRole('button', { name: 'Create alert rule', exact: true })).toBeEnabled();
+  await page.goto('/app.html?view=topics');
+  await expect(page.getByText('Fire Tactical is active', { exact: true })).toBeVisible();
+  await expect(page.locator('.alerts-topic-card').filter({ hasText: 'Fire activity' }).getByRole('button', { name: 'Subscribe', exact: true })).toBeDisabled();
 });

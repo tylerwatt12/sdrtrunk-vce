@@ -236,9 +236,11 @@ export function createAdministrationGuideData({ signal, now = Date.now() } = {})
           channel_configuration_id: IDS.countyChannel, alias_list_id: IDS.countyList, enabled: true }] }],
       alias_lists: lists, export_channel_options: channels.slice(0, 2).map(row => ({ ...row,
         channel_configuration_id: row.configuration_id })) })],
-    ['/api/v1/admin/alerts/config', wrap({ revision: 1, enabled: true, mode: 'proxy', site_url: '',
-      sender_label: 'Example receiver', registration: { status: 'pending', sender_id: 'guide-cloud-registration' } })],
-    ['/api/v1/admin/alerts/registration', wrap({ status: 'pending', sender_id: 'guide-cloud-registration' })],
+    ['/api/v1/admin/alerts/notifications', wrap({ revision: 1, connectors_revision: 1,
+      general: { enabled: true, sender_label: 'Example receiver', site_url: 'https://vce.example.com' },
+      smtp: { enabled: false, host: '', port: 587, security: 'starttls', username: '', password_saved: false, from_address: '', from_name: '' },
+      pushover: { enabled: false, application_token_saved: false }, browser: { enabled: true }, destinations: [],
+      topics: [{ id: 'fire', name: 'Fire activity', enabled: true }] })],
     ['/api/v1/admin/alerts/topics', wrap({ revision: 1, enabled: true, topics: [
       { id: 'guide-fire', name: 'Fire/EMS', enabled: true, visible: true, rule_count: 1, subscription_count: 4 },
       { id: 'guide-admin', name: 'Administrator alerts', enabled: true, visible: false, built_in: true, rule_count: 0 }], rules: [], options: {} })]

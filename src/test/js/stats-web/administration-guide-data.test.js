@@ -125,7 +125,7 @@ async function checkAdministrationGuideData(assetsRoot) {
       recordings: ['/api/v1/admin/recordings/settings', '/api/v1/admin/recordings/status'],
       'audio-quality': ['/api/v1/admin/call-filtering', '/api/v1/admin/paging-tone-detection', '/api/v1/admin/operational-preferences'],
       transcription: ['/api/v1/admin/recordings/settings', '/api/v1/admin/recordings/status'],
-      'push-setup': ['/api/v1/admin/alerts/config'], activity: ['/api/v1/admin/operational-preferences'],
+      'notifications': ['/api/v1/admin/alerts/notifications'], activity: ['/api/v1/admin/operational-preferences'],
       'retained-statistics': ['/api/v1/admin/retained-statistics/sources'],
       'remote-links': ['/api/v1/admin/remote-links'], 'protocol-p25': ['/api/v1/admin/p25-bandplan-overrides'],
       display: ['/api/v1/admin/receiver-settings', '/api/v1/admin/spectrum-snap-presets'],
@@ -178,7 +178,7 @@ async function checkAdministrationGuideData(assetsRoot) {
     assert.equal(remote.senders[0].feeds[0].alias_list_id, ids.countyList);
     assert.ok(remote.export_channel_options.every(row => row.channel_configuration_id));
     assert.equal(Object.hasOwn(remote.senders[0], 'secret'), false);
-    assert.equal((await data.requestJson('/api/v1/admin/alerts/config')).registration.status, 'pending');
+    assert.equal((await data.requestJson('/api/v1/admin/alerts/notifications')).browser.enabled, true);
 
     const matching = await data.requestJson('/api/v1/admin/call-matching?summary=true');
     assert.equal(matching.duplicates.length, 2);

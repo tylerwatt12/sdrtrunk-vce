@@ -546,10 +546,13 @@ async function installSiteStyleApplication(page, theme = 'light', liveInitialSna
       alias_lists: [list], export_channel_options: [channel] });
     if (p === '/api/v1/admin/alerts/topics' || p === '/api/v1/admin/alerts/rules') return respond({ revision: 1,
       topics: alertTopics, rules: alertRules, options: {} });
-    if (p === '/api/v1/admin/alerts/config') return respond({ revision: 1, enabled: true, mode: 'proxy', site_url: '',
-      sender_label: 'VCE installation', registration: { status: 'pending', sender_id: 'fixture-sender' } });
+    if (p === '/api/v1/admin/alerts/notifications') return respond({ revision: 1, connectors_revision: 1,
+      general: { enabled: true, sender_label: 'Example receiver', site_url: 'https://vce.example.com' },
+      smtp: { enabled: false, host: '', port: 587, security: 'starttls', username: '', password_saved: false, from_address: '', from_name: '' },
+      pushover: { enabled: false, application_token_saved: false }, browser: { enabled: true }, destinations: [],
+      topics: [{ id: 'fire', name: 'Fire activity', enabled: true }] });
     if (p === '/api/v1/alerts/topics') return respond({ enabled: true,
-      topics: alertTopics.filter(topic => topic.visible), mode: 'proxy', push_enabled: true });
+      topics: alertTopics.filter(topic => topic.visible), mode: 'direct', push_enabled: true });
     if (p === '/api/v1/alerts/history') return respond({ items: [{ id: 'fire-alert', topic_id: 'fire', title: 'Fire Tactical is active',
       body: 'Engine 12 transmitted on Fire Tactical.', created_at_ms: now }], total: 1, limit: 30, offset: 0 });
     if (p === '/api/v1/admin/tuners') return respond({ tuners: [operatorTuner({ spectrum_target_id: 'target-a', spectrum_available: true })] });

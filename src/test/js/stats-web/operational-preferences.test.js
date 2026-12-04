@@ -97,7 +97,7 @@ async function main() {
     'Audio & recordings', 'Alerts', 'Activity & storage', 'Receiver configuration', 'Web interface']);
   assert.deepEqual(plain(groups.map((group) => group.items.map((item) => item.id))), [
     ['computer', 'health', 'application-log', 'web-diagnostic-log', 'support', 'remote-support'], ['call-matching', 'tuner-allocation'], ['recordings', 'audio-quality', 'transcription'],
-    ['push-setup'],
+    ['notifications'],
     ['activity', 'retained-statistics'], ['remote-links', 'encryption-keys', 'protocol-p25'], ['display', 'users', 'access']
   ]);
   const html = fs.readFileSync(path.resolve(path.dirname(process.argv[2] ||

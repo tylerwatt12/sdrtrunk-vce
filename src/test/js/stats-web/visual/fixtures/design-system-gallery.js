@@ -24,12 +24,10 @@ import { createBrowsingPager, createFilterDisclosure, pageRangeText, scanListAva
 import { createGalleryModalFoundation } from '/visual/modal-foundation-gallery.js';
 import { openSetupGuide } from '/assets/core/setup-guide.js?v=22';
 import { createGuideDefinition } from '/assets/guides/catalog.js?v=37';
-import { enrollmentQrCanvas } from '/assets/features/alerts-qr.js?v=2';
 import { openRadioReferenceConnect } from '/assets/features/radioreference-connect.js?v=3';
 import { createRemoteSupportWorkspace, remoteSupportDescription } from '/assets/features/remote-support.js?v=6';
 
-document.querySelector('[data-qr-example]').append(enrollmentQrCanvas(document,
-  'https://radioresolve.example.net/enroll?code=demo-id.demo-pairing-code-22'));
+
 
 const toneHint = document.querySelector('[data-tone-hint]');
 const toneSummary = formatPagingToneSummary({ source: 'encoded', tones: Array.from({ length: 13 }, (_, index) => ({
@@ -438,7 +436,7 @@ function initializeScanListCatalog() {
 
 const parameters = new URLSearchParams(window.location.search);
 const theme = parameters.get('theme') === 'dark' ? 'dark' : 'light';
-const view = ['alias-colors', 'awaiting-apply', 'control-states', 'table-overflow', 'mobile-table', 'gallery', 'loading-indicators', 'text-links', 'workflows', 'qr-code', 'section-body', 'app-chrome', 'audio-dock', 'access-landing', 'access-login-modal', 'modal', 'modal-long', 'alias-list-create-modal', 'activity-action-tooltip', 'activity-filters', 'health-alert-modal', 'focus', 'settings', 'health', 'computer', 'status-primitives', 'p25', 'admin-access',
+const view = ['alias-colors', 'awaiting-apply', 'control-states', 'table-overflow', 'mobile-table', 'gallery', 'loading-indicators', 'text-links', 'workflows', 'section-body', 'app-chrome', 'audio-dock', 'access-landing', 'access-login-modal', 'modal', 'modal-long', 'alias-list-create-modal', 'activity-action-tooltip', 'activity-filters', 'health-alert-modal', 'focus', 'settings', 'health', 'computer', 'status-primitives', 'p25', 'admin-access',
   'admin-navigation', 'focused-settings', 'admin-receiver', 'admin-support', 'dashboard-health', 'dashboard-calls', 'dashboard-activity',
   'signal-quality-detail', 'radioreference-results', 'radioreference-connect', 'comparison-table',
   'radio-directory-coverage', 'radio-directory-panel', 'admin-scan-lists',

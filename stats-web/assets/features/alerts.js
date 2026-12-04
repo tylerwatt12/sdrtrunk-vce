@@ -2,11 +2,10 @@ import { createActionWorkflow } from '../core/action-workflows.js?v=1';
 import { ALERT_TRIGGERS, ALERT_PROTOCOL_FAMILIES, ALERT_FIELDS, ALERT_OPERATORS, ALERT_TEMPLATE_FIELDS, cloneAlert,
   newAlertRule, newAlertCondition, alertRuleDescription,
   alertSourceChoices, alertActivityChoices, alertToneChoices, alertActionLabel, alertPopupAction,
-  visibleAlertTopics, availableAlertTopics, visibleAlertHistory, validAlertSiteUrl,
+  visibleAlertTopics, availableAlertTopics, visibleAlertHistory,
   directPushSupport, vapidKeyBytes } from './alerts-model.js?v=6';
-import { readAlertDevice, saveAlertDevice, forgetAlertDevice } from './alerts-device-storage.js?v=1';
+import { readAlertDevice, saveAlertDevice, forgetAlertDevice } from './alerts-device-storage.js?v=2';
 import { reconcileDirectSubscription, syncDirectWorkerDevice } from './alerts-direct.js?v=1';
-import { enrollmentQrCanvas } from './alerts-qr.js?v=2';
 import { receiverHealthAlertGroups } from '../core/receiver-health-alerts.js?v=4';
 
 const ADMIN = '/api/v1/admin/alerts';
@@ -20,9 +19,9 @@ export function createAlertsWorkspace(deps) {
     section, sectionActionHost, table, browsingWorkflows, openReadOnlyModal,
     confirmAction, createFormWorkflow, requestJson, apiPage, modalFooter, href,
     identityPicker, createId, signal, view = 'manage', selectedTopic = '', selectedAlert = '', onTopicSelected,
-    onPushEnabledChanged, canViewRadio = () => false, canViewRecordings = () => false,
+    canViewRadio = () => false, canViewRecordings = () => false,
     guideMode = false, guideDevice = null } = deps;
-  if (guideMode && (!['public', 'setup'].includes(view) || typeof requestJson !== 'function')) {
+  if (guideMode && (view !== 'public' || typeof requestJson !== 'function')) {
     throw new Error('Alert examples require an isolated public or setup workspace.');
   }
   const host = node('div', 'alerts-workspace data-workspace');
@@ -34,7 +33,6 @@ export function createAlertsWorkspace(deps) {
   let snapshot = null;
   let disposed = false;
   let modal = null;
-  let pollTimer = null;
   let publicOffset = 0;
   let publicTopic = selectedTopic;
   let openedLinkedAlert = false;
@@ -126,13 +124,6 @@ export function createAlertsWorkspace(deps) {
     return control;
   }
   function paragraph(text) { return node('p', 'muted', text); }
-  function notifyPushState(value) {
-    if (!guideMode && typeof value?.enabled === 'boolean') onPushEnabledChanged?.(value.enabled);
-  }
-  function renderDisabled() {
-    body.replaceChildren(notice('Push notifications are disabled.'));
-    if (view !== 'public') body.append(actionRow(link('Open Push setup', href('admin', { tab: 'push-setup' }))));
-  }
   function catalogDelete(label, action) {
     const control = iconButton('icon-trash', label, 'ui-button ui-button-secondary ui-icon-button ui-button-danger-quiet');
     control.setAttribute('data-alert-delete', '');
@@ -161,7 +152,6 @@ export function createAlertsWorkspace(deps) {
   function replaceSnapshot(value, preferredTopic = activeTopic) {
     if (disposed) return;
     snapshot = { ...value, enabled: value.enabled ?? snapshot?.enabled };
-    notifyPushState(snapshot);
     if (activeTopic !== preferredTopic) onTopicSelected?.(preferredTopic);
     activeTopic = preferredTopic;
     renderCatalog();
@@ -172,19 +162,11 @@ export function createAlertsWorkspace(deps) {
     if (disposed || signal?.aborted) return;
     feedback.replaceChildren(node('div', 'ui-feedback ui-feedback-loading', 'Loading alerts…'));
     try {
-      snapshot = await read(view === 'public' ? PUBLIC + '/topics' : ADMIN + (view === 'setup' ? '/config' : '/topics'));
+      snapshot = await read(view === 'public' ? PUBLIC + '/topics' : ADMIN + '/topics');
       if (disposed) return;
-      if (view !== 'public' && view !== 'setup' && typeof snapshot.enabled !== 'boolean') {
-        const config = await read(ADMIN + '/config');
-        if (disposed) return;
-        snapshot.enabled = config.enabled;
-      }
-      notifyPushState(snapshot);
-      feedback.replaceChildren();
-      if (view === 'setup') renderSetup();
-      else if (view === 'public') {
-        if (snapshot.enabled === false) { renderDisabled(); return; }
-        if (!guideMode && snapshot.mode === 'direct') directConnection = await reconcileDirectSubscription(window, device,
+        feedback.replaceChildren();
+      if (view === 'public') {
+        if (!guideMode) directConnection = await reconcileDirectSubscription(window, device,
           value => write(PUBLIC + '/subscriptions/me/refresh', 'POST', value, { headers: authorize(), csrf: false }));
         await renderPublic();
       }
@@ -233,7 +215,7 @@ export function createAlertsWorkspace(deps) {
     return `${field} ${operator} ${label}`;
   }
   async function loadAliasNames() {
-    if (view === 'public' || view === 'setup' || snapshot.enabled === false || disposed) return;
+    if (view === 'public' || disposed) return;
     const ids = new Set();
     const visit = condition => {
       if (Array.isArray(condition?.items)) condition.items.forEach(visit);
@@ -270,7 +252,6 @@ export function createAlertsWorkspace(deps) {
   }
   function renderCatalog() {
     refreshManagementRules = null;
-    if (snapshot.enabled === false) { renderDisabled(); return; }
     body.replaceChildren();
     const topics = snapshot.topics || [];
     if (!topics.some(topic => topic.id === activeTopic)) {
@@ -446,11 +427,11 @@ export function createAlertsWorkspace(deps) {
     if (ruleTestWorkflow.isBusy() || disposed) return;
     try {
       await ruleTestWorkflow.run(async () => {
-        if (!await confirmAction(`Send a test alert for “${rule.name}”? This will send an alert to all users subscribed to the “${topicName(rule.topic_id)}” topic. The title and text will start with “TEST: ”.`,
+        if (!await confirmAction(`Send a test alert for “${rule.name}”? This will send an alert to the configured destinations and browsers subscribed to the “${topicName(rule.topic_id)}” topic. The title and text will start with “TEST: ”.`,
           { title: 'Send test alert', confirmLabel: 'Send test alert', tone: 'primary' }) || disposed) return;
         ruleTestWorkflow.showFeedback('loading', 'Sending test alert…');
         await write(ADMIN + '/rules/' + encodeURIComponent(rule.id) + '/test', 'POST', { revision: snapshot.revision });
-        if (!disposed) ruleTestWorkflow.showFeedback('status', 'Test alert queued for subscribed users.');
+        if (!disposed) ruleTestWorkflow.showFeedback('status', 'Test alert queued for the topic’s destinations and subscribed browsers.');
       }, { pending: '', success: null });
     } catch { /* Shared feedback retains failure and unknown-result recovery guidance. */ }
   }
@@ -474,6 +455,11 @@ export function createAlertsWorkspace(deps) {
     const save = button(existing ? 'Save topic' : 'Create topic', null, true);
     save.type = 'submit';
     form.append(formField('Topic name', name), formField('Description', description), visible.element, enabled.element);
+    const destinations = node('div', 'ui-heading-group');
+    destinations.append(node('h3', 'ui-section-heading', 'Delivery'),
+      paragraph(existing?.destination_names?.length ? existing.destination_names.join(' · ') : 'No destinations configured.'));
+    destinations.append(link('Open Notifications', href('admin', { tab: 'notifications' })));
+    form.append(destinations);
     if (draft.built_in) form.append(notice('Administrator alerts receive the existing tuner and system health alerts.'),
       toggle('Show action button', builtinActionEnabled, value => { builtinActionEnabled = value; }, 'Opens Live for tuner and system alerts.').element);
     form.append(status, modalFooter(cancel, save));
@@ -882,8 +868,8 @@ export function createAlertsWorkspace(deps) {
       toggle('Show action button', draft.action_button_enabled === true, value => {
         draft.action_button_enabled = value; updatePreview();
       }, 'The destination follows the alert type and available public pages.').element,
-      selectField('Open when tapped', [['details', 'Alert details'], ['listen', 'Open VCE Listen view (Direct)']], draft.click_action,
-        value => { draft.click_action = value; }, null, 'Cloud notifications open the hosted alert page.').element);
+      selectField('Open when tapped', [['details', 'Alert details'], ['listen', 'Open VCE Listen view']], draft.click_action,
+        value => { draft.click_action = value; }, null, 'Links open this VCE installation.').element);
     const notificationLayout = node('div', 'alerts-notification-layout');
     notificationLayout.append(compose, preview);
     panels.get('message').append(notificationLayout);
@@ -918,181 +904,8 @@ export function createAlertsWorkspace(deps) {
     localModal.focus(name);
   }
 
-  function renderSetup() {
-    let saved = cloneAlert(snapshot);
-    const draft = { enabled: saved.enabled, mode: saved.mode, site_url: saved.site_url || '', sender_label: saved.sender_label || 'VCE installation' };
-    let proof = null;
-    const form = node('form', 'alerts-form ui-settings-form ui-settings-form-plain');
-    const setup = node('div', 'alerts-setup-layout');
-    const fields = node('div', 'alerts-form ui-section-body');
-    const connection = node('div', 'alerts-form ui-section-body');
-    const connectionDetail = node('div', 'alerts-form');
-    const status = node('div');
-    const save = button('Save settings', null, true); save.type = 'submit';
-    const enabled = toggle('Enable push notifications', draft.enabled, value => {
-      draft.enabled = value;
-      updateSaveAvailability();
-    });
-    const deliveryStatus = node('div');
-    connection.append(deliveryStatus, connectionDetail);
-    const senderName = input(draft.sender_label, 'text', true, 80);
-    senderName.addEventListener('input', () => {
-      draft.sender_label = senderName.value.trim();
-      senderName.setCustomValidity(draft.sender_label ? '' : 'Enter a VCE name.');
-    });
-    const mode = uiSegmentedControl([{ value: 'proxy', label: 'Cloud · Recommended' }, { value: 'direct', label: 'Direct' }],
-      draft.mode, value => { draft.mode = value; renderMode(); workflow.setDirty(true); feedback.replaceChildren(); });
-    mode.setAttribute('aria-label', 'Notification delivery');
-    const modeHost = node('div', 'alerts-delivery-choice'); modeHost.append(mode);
-    const detail = node('div', 'alerts-form');
-    const footer = node('footer', 'settings-form-footer'); footer.append(status, save);
-    fields.append(enabled.element, formField('VCE name', senderName), modeHost, detail, footer);
-    setup.append(section('Delivery', fields), section('Connection', connection));
-    form.append(setup);
-    const setupActions = createActionWorkflow({ surface: form, feedback: status });
-    const workflow = createFormWorkflow({ form, surface: fields, submit: save, feedback: status, changed: () =>
-      (draft.enabled && draft.mode === 'proxy' && needsApproval()) || draft.enabled !== saved.enabled || draft.mode !== saved.mode ||
-      draft.sender_label !== (saved.sender_label || 'VCE installation') ||
-      (draft.mode === 'direct' && draft.site_url !== (saved.site_url || '')) });
-    form.addEventListener('input', () => feedback.replaceChildren());
-    form.addEventListener('change', () => feedback.replaceChildren());
-    function needsApproval() {
-      if (snapshot.registration?.status === 'banned') return false;
-      return !snapshot.registration?.sender_id || ['unregistered', 'deregistered'].includes(snapshot.registration?.status);
-    }
-    function updateSaveAvailability() {
-      save.textContent = draft.enabled && draft.mode === 'proxy' && needsApproval() ? 'Request approval' : 'Save settings';
-      workflow.setReady(!draft.enabled || draft.mode !== 'direct' || Boolean(proof && proof.url === draft.site_url && validAlertSiteUrl(draft.site_url)));
-      for (const control of form.querySelectorAll('input,select,button,textarea')) {
-        if (control !== enabled.control && control !== save) control.disabled = !draft.enabled;
-      }
-      connectionDetail.inert = !draft.enabled;
-      if (!draft.enabled) deliveryStatus.replaceChildren(uiStatus('Disabled', 'neutral'));
-      else if (draft.mode === 'direct') deliveryStatus.replaceChildren(uiStatus(proof ? 'Verified' : 'Needs public test', 'neutral'));
-      else {
-        const status = snapshot.registration?.status;
-        deliveryStatus.replaceChildren(uiStatus(({ approved: 'Approved', pending: 'Awaiting approval', rejected: 'Not approved', banned: 'Banned',
-          deregistered: 'Deregistered', unregistered: 'Not requested' })[status] || 'Not requested', 'neutral'));
-      }
-      setupActions.refreshControls();
-    }
-    function renderMode() {
-      detail.replaceChildren();
-      connectionDetail.replaceChildren();
-      if (draft.mode === 'proxy') {
-        const explanation = node('div', 'ui-heading-group');
-        explanation.append(paragraph('Sends push notifications through the cloud to your device. Choose this if you do not expose VCE for public access.'),
-          paragraph('Usage is subject to approval. Most requests are granted within 24 hours. Abuse is subject to ban.'));
-        detail.append(explanation);
-        const registration = snapshot.registration || {};
-        const registrationStatus = String(registration.status).toLowerCase();
-        const label = ({ approved: 'Approved', pending: 'Awaiting approval', rejected: 'Not approved', banned: 'Banned',
-          deregistered: 'Deregistered', unregistered: 'Not requested' })[registrationStatus] || 'Not requested';
-        deliveryStatus.replaceChildren(uiStatus(label, 'neutral'));
-        const actions = actionRow(); actions.classList.add('ui-action-row-start');
-        const check = button('Check status', () => void registrationAction('GET'));
-        const disconnect = button('Disconnect cloud', async () => {
-          if (await confirmAction('Stop cloud notifications for this VCE installation?',
-            { title: 'Disconnect cloud', confirmLabel: 'Disconnect cloud', tone: 'danger' })) void registrationAction('DELETE');
-        });
-        if (!needsApproval()) actions.append(check);
-        if (registration.sender_id && !['banned', 'deregistered'].includes(registrationStatus)) actions.append(disconnect);
-        connectionDetail.append(actions);
-        if (registration.moderation_reason) connectionDetail.append(notice(registration.moderation_reason));
-        if (registration.sender_id && registrationStatus !== 'deregistered') {
-          const reference = node('dl', 'ui-fact-list');
-          reference.append(node('dt', '', 'Registration reference'), node('dd', '', registration.sender_id));
-          const more = node('details', 'ui-section-disclosure ui-section-disclosure-flat');
-          const moreBody = node('div', 'ui-section-body'); moreBody.append(reference);
-          more.append(node('summary', 'ui-section-summary', 'Registration details'), moreBody);
-          connectionDetail.append(more);
-        }
-      } else {
-        const explanation = node('div', 'ui-heading-group');
-        explanation.append(paragraph('Requires a public domain and HTTPS. Choose this if VCE is accessible through port forwarding or a service such as Cloudflare.'));
-        detail.append(explanation);
-        const url = input(draft.site_url, 'url', true, 2048);
-        url.placeholder = 'https://vce.example.com';
-        const testStatus = node('div');
-        testStatus.setAttribute('role', 'status');
-        testStatus.setAttribute('aria-live', 'polite');
-        testStatus.hidden = true;
-        const testWorkflow = createActionWorkflow({ surface: form, feedback: testStatus });
-        const test = button('Test public access', async () => {
-          if (testWorkflow.isBusy() || workflow.isBusy()) return;
-          if (!validAlertSiteUrl(url.value.trim())) {
-            testWorkflow.showFeedback('error', 'Enter an HTTPS domain address, then test again.');
-            testStatus.scrollIntoView({ block: 'nearest' });
-            return;
-          }
-          const testedUrl = url.value.trim();
-          try {
-            const result = await testWorkflow.run(() => write(ADMIN + '/public-test', 'POST', { site_url: testedUrl }),
-              { pending: 'Checking public access…', success: null });
-            if (draft.site_url !== testedUrl || disposed) return;
-            proof = result.test_token ? { url: testedUrl, token: result.test_token } : null;
-            const passed = proof && ['passed', 'success', 'verified'].includes(String(result.public_access?.status).toLowerCase());
-            if (!passed) proof = null;
-            testWorkflow.showFeedback(passed ? 'status' : 'error', passed ? 'Public access verified.' :
-              result.public_access?.message || 'Couldn’t verify VCE. Check the address and HTTPS, then try again.');
-          } catch { proof = null; /* The shared action workflow keeps failure feedback. */ }
-          finally {
-            updateSaveAvailability();
-            if (!disposed && !testStatus.hidden) testStatus.scrollIntoView({ block: 'nearest' });
-          }
-        });
-        url.addEventListener('input', () => { draft.site_url = url.value.trim(); proof = null; updateSaveAvailability(); testStatus.replaceChildren(); testStatus.hidden = true; });
-        const testRow = node('div', 'alerts-direct-test'); testRow.append(formField('VCE site URL', url), test);
-        detail.append(testRow, testStatus);
-      }
-      updateSaveAvailability();
-    }
-    async function registrationAction(method) {
-      if (setupActions.isBusy() || workflow.isBusy()) return;
-      try {
-        snapshot.registration = await setupActions.run(() => method === 'GET' ? read(ADMIN + '/registration') :
-          write(ADMIN + '/registration', method, method === 'POST' ? {} : undefined),
-        { pending: 'Updating approval…' });
-        renderMode();
-      } catch { /* Shared feedback retains failure and unknown-result recovery guidance. */ }
-      finally { updateSaveAvailability(); }
-    }
-
-    renderMode();
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (saved.mode !== draft.mode && !await confirmAction('Switch notification delivery? Connected devices will need to reconnect.',
-        { title: 'Change delivery', confirmLabel: 'Switch delivery' })) return;
-      const requestApproval = draft.enabled && draft.mode === 'proxy' && needsApproval();
-      void workflow.save(async () => {
-        if (draft.enabled && draft.mode === 'direct' && (!proof || proof.url !== draft.site_url || !validAlertSiteUrl(draft.site_url))) {
-          throw new Error('Test public access before saving.');
-        }
-        const value = await write(ADMIN + '/config', 'PUT', { revision: saved.revision, ...draft,
-          site_url: draft.mode === 'direct' ? draft.site_url : '', test_token: draft.mode === 'direct' ? proof?.token || '' : '' });
-        saved = value;
-        snapshot = value;
-        notifyPushState(value);
-        if (requestApproval) {
-          await write(ADMIN + '/registration', 'POST', { sender_label: draft.sender_label });
-          return read(ADMIN + '/config');
-        }
-        return value;
-      }, { saving: requestApproval ? 'Requesting approval…' : 'Saving…',
-        onSuccess: value => {
-          snapshot = value;
-          notifyPushState(value);
-          renderSetup();
-          feedback.replaceChildren(...(requestApproval ? [node('div', 'ui-feedback', 'Approval requested.')] : []));
-        },
-        onError: error => ({ state: 'error', message: error.message || (requestApproval ? 'Couldn’t request approval. Try again.' : 'Couldn’t save settings. Try again.') }) });
-    });
-    body.replaceChildren(form);
-  }
-
   async function renderPublic() {
     cleanupPublicHistory?.();
-    if (snapshot.enabled === false) { renderDisabled(); return; }
     if (!guideMode) document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/assets/alerts.webmanifest?v=1');
     const topics = visibleAlertTopics(snapshot.topics);
     if (publicTopic && !topics.some(topic => topic.id === publicTopic)) publicTopic = '';
@@ -1272,81 +1085,44 @@ export function createAlertsWorkspace(deps) {
   }
 
   async function openSubscription(initialTopic = '') {
-    // The tour ends at this opening control. Connecting notifications can touch
-    // browser storage, permissions and service workers, so it stays inert here.
     if (guideMode || disposed) return;
     const form = node('form', 'alerts-form');
     const status = node('div');
-    const connection = node('div');
-    status.hidden = connection.hidden = true;
     const fields = node('div', 'alerts-form');
-    const save = button(device?.status === 'connected' ? 'Save topics' : 'Connect notifications', null, true); save.type = 'submit';
-    const cancel = button('Close', () => modal?.close());
+    const save = button('Connect notifications', null, true); save.type = 'submit';
+    const cancel = button('Close', () => localModal.close());
     let currentDevice = null;
     let topicIds = initialTopic ? [initialTopic] : [];
-    let localPollController = null;
-    let pollFailures = 0;
-    let shownEnrollmentUrl = '';
-    let subscriptionLoaded = false;
     let connectionAction = false;
-    let workflow;
-    const localModal = openReadOnlyModal('Alert subscription', form, { id: 'public-alert-subscription', className: 'modal-size-small',
-      cleanup: () => { clearTimeout(pollTimer); localPollController?.abort(); } });
+    let subscriptionLoaded = false;
+    const localModal = openReadOnlyModal('Alert subscription', form,
+      { id: 'public-alert-subscription', className: 'modal-size-small' });
     modal = localModal;
-    form.append(connection, fields, status, modalFooter(cancel, save));
+    form.append(fields, status, modalFooter(cancel, save));
     await localModal.ready;
-    workflow = createFormWorkflow({ form, submit: save, feedback: status, modal: localModal, ready: false,
-      changed: () => {
-        if (connectionAction) return true;
-        if (!subscriptionLoaded || device?.status === 'pending') return false;
-        if (!currentDevice || currentDevice.mode !== snapshot.mode || (snapshot.mode === 'direct' &&
-          (directConnection.state === 'reconnect' || currentDevice.status === 'reconnect_required'))) return true;
-        return JSON.stringify([...new Set(topicIds)].sort()) !==
-          JSON.stringify([...new Set(currentDevice.topic_ids || [])].sort());
-      } });
+    const workflow = createFormWorkflow({ form, submit: save, feedback: status, modal: localModal, ready: false,
+      changed: () => connectionAction || subscriptionLoaded && (!currentDevice ||
+        directConnection.state === 'reconnect' || currentDevice.status === 'reconnect_required' ||
+        JSON.stringify([...new Set(topicIds)].sort()) !== JSON.stringify([...new Set(currentDevice.topic_ids || [])].sort())) });
     try {
-      if (device?.status === 'pending') {
-        const pending = await requestJson(PUBLIC + '/enrollments/' + encodeURIComponent(device.id),
-          { headers: authorize(), csrf: false, signal, page: false });
-        if (['connected', 'completed'].includes(pending.status)) device = saveAlertDevice(window.localStorage,
-          { ...device, id: pending.device_id || pending.id || device.id, status: 'connected' });
-        else if (['expired', 'rejected', 'disconnected', 'cancelled'].includes(pending.status)) {
-          forgetAlertDevice(window.localStorage); device = null;
-        } else {
-          topicIds = Array.isArray(pending.topic_ids) ? pending.topic_ids.slice() : topicIds;
-        }
-      }
-      if (device?.status === 'connected') {
+      if (device) {
         currentDevice = await requestJson(PUBLIC + '/subscriptions/me', { headers: authorize(), csrf: false, signal, page: false });
         topicIds = [...new Set([...(currentDevice.topic_ids || []), ...(initialTopic ? [initialTopic] : [])])];
       }
     } catch (error) {
       if ([401, 403, 404, 410].includes(error?.status)) {
-        forgetAlertDevice(window.localStorage); device = null; currentDevice = null; directConnection = { state: 'none' };
-      }
-      else { workflow.showFeedback('error', 'Couldn’t load subscriptions. Close and try again.'); return; }
+        forgetAlertDevice(window.localStorage); device = null; directConnection = { state: 'none' };
+      } else { workflow.showFeedback('error', 'Couldn’t load subscriptions. Close and try again.'); return; }
     }
     subscriptionLoaded = true;
+    const needsRenewal = () => Boolean(currentDevice && (directConnection.state === 'reconnect' || currentDevice.status === 'reconnect_required'));
     function renderFields() {
       fields.replaceChildren();
-      const pending = device?.status === 'pending';
-      if (!pending) { connection.replaceChildren(); connection.hidden = true; shownEnrollmentUrl = ''; }
-      save.hidden = pending;
-      const knownMode = currentDevice?.mode || device?.mode;
-      const deliveryChanged = Boolean(knownMode && knownMode !== snapshot.mode);
-      const directRenewal = Boolean(currentDevice?.mode === 'direct' && snapshot.mode === 'direct' &&
-        (directConnection.state === 'reconnect' || currentDevice.status === 'reconnect_required'));
-      const proxyRenewal = Boolean(currentDevice?.mode === 'proxy' && snapshot.mode === 'proxy' && currentDevice.status === 'reconnect_required');
-      const needsReconnect = Boolean(deliveryChanged || directConnection.state === 'reconnect' ||
-        currentDevice?.status === 'reconnect_required');
-      if (needsReconnect) fields.append(notice(deliveryChanged ? 'Notification delivery changed. Reconnect this device to receive alerts.' :
-        proxyRenewal ? 'Notifications need to be reconnected in RadioResolve on the phone.' :
-          'The notification connection expired or is unavailable. Reconnect this device to receive alerts.', 'warning'));
+      if (needsRenewal()) fields.append(notice('The browser connection expired. Reconnect notifications to receive alerts.', 'warning'));
       const choices = node('section', 'ui-surface-inset alerts-subscription-topics');
       const choicesTitle = node('h3', 'ui-section-heading', 'Topics');
       choicesTitle.id = 'alert-subscription-topics-title';
-      choices.setAttribute('aria-labelledby', choicesTitle.id);
-      choices.append(choicesTitle);
+      choices.setAttribute('aria-labelledby', choicesTitle.id); choices.append(choicesTitle);
       const topicChoices = node('div', 'alerts-subscription-choices');
       const available = new Set(availableAlertTopics(snapshot.topics).map(topic => topic.id));
       const publicIds = new Set(visibleAlertTopics(snapshot.topics).map(topic => topic.id));
@@ -1358,172 +1134,31 @@ export function createAlertsWorkspace(deps) {
           if (!available.has(topic.id) && !check.checked) check.disabled = true;
         });
         const label = node('label', 'alerts-check-row');
-        label.append(check, node('span', '', topic.name + (!topic.enabled ? ' · paused' : '')));
-        topicChoices.append(label);
+        label.append(check, node('span', '', topic.name + (!topic.enabled ? ' · paused' : ''))); topicChoices.append(label);
       });
-      choices.append(topicChoices);
-      if (topicIds.some(id => !publicIds.has(id))) choices.append(paragraph('Some saved subscriptions are unavailable to listeners. Their choices are retained.'));
-      if (pending) {
-        const chosenNames = visibleAlertTopics(snapshot.topics).filter(topic => topicIds.includes(topic.id)).map(topic => topic.name);
-        const selected = node('details', 'ui-section-disclosure ui-section-disclosure-flat');
-        const selectedSummary = node('summary', 'ui-section-summary');
-        const selectedCopy = node('span', 'ui-disclosure-copy');
-        selectedCopy.append(node('span', '', 'Selected topics'),
-          node('small', '', chosenNames.length ? chosenNames.join(' · ') : 'Saved topic choices are retained.'));
-        selectedSummary.append(selectedCopy);
-        const selectedBody = node('div', 'ui-section-body');
-        choicesTitle.hidden = true;
-        selectedBody.append(choices);
-        selected.append(selectedSummary, selectedBody);
-        fields.append(selected);
-      } else fields.append(choices);
-      if (needsReconnect && currentDevice && !directRenewal && !proxyRenewal) fields.append(button('Disconnect & reconnect', async () => {
-        if (!await confirmAction('Disconnect the previous connection, then reconnect with your selected topics?',
-          { title: 'Reconnect notifications', confirmLabel: 'Disconnect previous connection', tone: 'danger' })) return;
-        connectionAction = true;
-        workflow.setReady(true);
+      choices.append(topicChoices); fields.append(choices);
+      if (topicIds.some(id => !publicIds.has(id))) fields.append(paragraph('Some saved subscriptions are unavailable to listeners. Their choices are retained.'));
+      if (!currentDevice || needsRenewal()) {
+        const support = directPushSupport(window);
+        if (!support.supported) fields.append(notice(support.message, 'warning'));
+        if (support.install) fields.append(paragraph('On iPhone, use Share → Add to Home Screen, then reopen VCE from its icon.'));
+        if (window.Notification?.permission === 'denied') fields.append(notice('Notifications are blocked for this site. Allow them in your browser or phone settings, then reconnect.', 'warning'));
+      } else fields.append(uiStatus('Connected', 'neutral'));
+      save.textContent = needsRenewal() ? 'Reconnect notifications' : currentDevice ? 'Save topics' : 'Connect notifications';
+      if (currentDevice) fields.append(button('Unsubscribe this device', async () => {
+        if (!await confirmAction('Stop all alert notifications on this device?', { title: 'Unsubscribe device', confirmLabel: 'Unsubscribe', tone: 'danger' })) return;
+        connectionAction = true; workflow.setReady(true);
         try { await workflow.save(async () => {
           await write(PUBLIC + '/subscriptions/me', 'DELETE', undefined, { headers: authorize(), csrf: false });
-          if (currentDevice?.mode === 'direct') {
-            try { await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()); }
-            catch { /* The explicit Connect action checks for an expired subscription again. */ }
-          }
           try { await syncDirectWorkerDevice(navigator, null); } catch { /* The server has revoked this credential. */ }
-          forgetAlertDevice(window.localStorage);
-          device = null; currentDevice = null; directConnection = { state: 'none' };
-          topicIds = topicIds.filter(id => available.has(id));
-        }, { saving: 'Disconnecting…',
-          onSuccess: () => {
-            localModal.setDirty(false);
-            renderFields();
-            workflow.showFeedback('status', 'Disconnected. Choose Connect notifications to finish.');
-          },
-          onError: error => { workflow.setReady(false); return { state: 'error', message: error.message || 'The previous connection could not be disconnected. Try again.' }; } });
+          try { await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()); }
+          catch { /* The revoked browser no longer receives sends. */ }
+          forgetAlertDevice(window.localStorage); device = null; currentDevice = null; directConnection = { state: 'none' };
+        }, { onSuccess: () => { localModal.setDirty(false); localModal.close(); void renderPublic(); } });
         } finally { connectionAction = false; workflow.refresh(); }
       }));
-      if (proxyRenewal) {
-        save.textContent = 'Save topics';
-        const settingsUrl = 'https://radioresolve.com/vce-push/settings.php';
-        const qr = enrollmentQrCanvas(document, settingsUrl);
-        qr.setAttribute('aria-label', 'Scan to open RadioResolve notification settings');
-        const open = link('RadioResolve notification settings', settingsUrl);
-        open.target = '_blank'; open.rel = 'noopener noreferrer';
-        const guide = node('div', 'alerts-form ui-surface-inset');
-        guide.append(paragraph('Open notification settings in RadioResolve on the phone and choose Reconnect notifications. On iPhone, open VCE Notifications from its Home Screen icon.'),
-          qr, open);
-        fields.append(guide);
-      } else if (!currentDevice || needsReconnect) {
-        save.textContent = 'Connect notifications';
-        if (snapshot.mode === 'direct') {
-          const support = directPushSupport(window);
-          if (!support.supported) fields.append(notice(support.message, 'warning'));
-          if (support.install) fields.append(paragraph('On iPhone, use Share → Add to Home Screen, then reopen VCE from its icon.'));
-          if (window.Notification?.permission === 'denied') fields.append(notice('Notifications are blocked for this site. Allow them in your browser or phone settings, then reconnect.', 'warning'));
-        }
-      } else {
-        save.textContent = 'Save topics';
-        fields.append(uiStatus('Connected', 'neutral'));
-      }
-      if (currentDevice && !deliveryChanged) fields.append(button('Unsubscribe this device', async () => {
-          if (!await confirmAction('Stop all alert notifications on this device?', { title: 'Unsubscribe device', confirmLabel: 'Unsubscribe', tone: 'danger' })) return;
-          connectionAction = true;
-          workflow.setReady(true);
-          try { await workflow.save(async () => {
-            await write(PUBLIC + '/subscriptions/me', 'DELETE', undefined, { headers: authorize(), csrf: false });
-            try { await syncDirectWorkerDevice(navigator, null); } catch { /* The server has revoked this credential. */ }
-            if (snapshot.mode === 'direct') {
-              try { await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()); } catch { /* The revoked device no longer receives sends. */ }
-            }
-            forgetAlertDevice(window.localStorage); device = null; currentDevice = null; directConnection = { state: 'none' };
-          }, { onSuccess: () => { localModal.setDirty(false); localModal.close(); void renderPublic(); } });
-          } finally { connectionAction = false; workflow.refresh(); }
-        }));
-      if (pending) {
-        if (needsReconnect) fields.append(paragraph('Finish the previous RadioResolve connection, then disconnect it here before reconnecting.'));
-        fields.querySelectorAll('input,select,button').forEach(control => { control.disabled = true; });
-        save.textContent = 'Waiting for device';
-      }
-      if (directRenewal) save.textContent = 'Reconnect notifications';
-      else if (needsReconnect && currentDevice && !proxyRenewal) save.textContent = 'Disconnect before reconnecting';
-      workflow.setReady(device?.status !== 'pending' && (!needsReconnect || directRenewal || proxyRenewal) && Boolean(snapshot.push_enabled || currentDevice));
-      if (device?.status === 'pending') void resumeEnrollment();
+      workflow.setReady(Boolean(snapshot.push_enabled || currentDevice));
     }
-    async function resumeEnrollment() {
-      clearTimeout(pollTimer);
-      if (!device || device.status !== 'pending') return;
-      if (device.expires_at_ms && Date.now() >= device.expires_at_ms) {
-        forgetAlertDevice(window.localStorage); device = null;
-        renderFields();
-        workflow.showFeedback('warning', 'The connection link expired. Connect again to get a new link.');
-        return;
-      }
-      localPollController?.abort(); localPollController = new AbortController();
-      try {
-        const result = await requestJson(PUBLIC + '/enrollments/' + encodeURIComponent(device.id),
-          { headers: authorize(), csrf: false, signal: localPollController.signal, page: false });
-        if (!form.isConnected || disposed) return;
-        pollFailures = 0;
-        workflow.showFeedback('status', '');
-        if (result.status === 'connected' || result.status === 'completed') {
-          device = saveAlertDevice(window.localStorage, { ...device, id: result.device_id || result.id || device.id, status: 'connected' });
-          currentDevice = await requestJson(PUBLIC + '/subscriptions/me', { headers: authorize(), csrf: false, signal, page: false });
-          topicIds = currentDevice.topic_ids || topicIds;
-          workflow.showFeedback('status', 'Notifications connected.'); renderFields();
-        } else if (['expired', 'rejected', 'disconnected', 'cancelled'].includes(result.status)) {
-          forgetAlertDevice(window.localStorage); device = null;
-          renderFields();
-          workflow.showFeedback('warning', 'This connection link is unavailable. Connect again.');
-        } else {
-          if (result.enrollment_url) showEnrollmentLink(result);
-          pollTimer = setTimeout(() => void resumeEnrollment(), 4000);
-        }
-      } catch (error) {
-        if (error?.name === 'AbortError' || disposed || !form.isConnected) return;
-        if ([401, 403, 404, 410].includes(error?.status)) {
-          forgetAlertDevice(window.localStorage); device = null; renderFields();
-          workflow.showFeedback('warning', 'This connection link is unavailable. Connect again.');
-          return;
-        }
-        workflow.showFeedback('warning', 'The connection could not be checked. Retrying shortly.');
-        const delay = Math.min(30000, 4000 * 2 ** Math.min(pollFailures++, 3));
-        pollTimer = setTimeout(() => void resumeEnrollment(), delay);
-      }
-    }
-    function showEnrollmentLink(result) {
-      let url;
-      try { url = new URL(result.enrollment_url); if (url.protocol !== 'https:' || url.username || url.password) return; } catch { return; }
-      if (shownEnrollmentUrl === url.href && connection.childElementCount) return;
-      const open = link('Continue on RadioResolve', url.href);
-      open.className = 'ui-button ui-button-primary';
-      open.target = '_blank'; open.rel = 'noopener noreferrer';
-      const panel = node('section', 'alerts-subscription-connect');
-      const copy = node('div', 'alerts-form');
-      const heading = node('div', 'ui-heading-group');
-      heading.append(node('h3', 'ui-section-heading', 'Connect a phone'),
-        paragraph('Scan this code with your phone’s camera, or continue on this phone.'));
-      copy.append(heading, open,
-        node('p', 'ui-field-detail', 'Enable notifications there. On iPhone, add VCE Notifications to your Home Screen and open it from that icon.'));
-      panel.append(enrollmentQrCanvas(document, url.href), copy);
-      const guide = node('div', 'alerts-form');
-      guide.append(panel, node('p', 'ui-field-detail', 'Waiting for your phone. The connection link expires after 15 minutes.'));
-      if (result.code) {
-        const code = input(result.code); code.readOnly = true;
-        code.setAttribute('aria-label', 'Connection code');
-        const copy = button('Copy connection code', async () => {
-          try { await navigator.clipboard.writeText(result.code); copy.textContent = 'Code copied'; }
-          catch { code.focus(); code.select(); copy.textContent = 'Select and copy code'; }
-        });
-        const details = node('details', 'ui-section-disclosure ui-section-disclosure-flat');
-        const manual = node('div', 'alerts-subscription-code ui-section-body');
-        manual.append(formField('Connection code', code), copy);
-        details.append(node('summary', 'ui-section-summary', 'Use a connection code'), manual);
-        guide.append(details);
-      }
-      connection.replaceChildren(guide);
-      connection.hidden = false;
-      shownEnrollmentUrl = url.href;
-    }
-    renderFields();
     async function directSubscription(forceRenewal = false) {
       const support = directPushSupport(window);
       if (!support.supported) throw new Error(support.message);
@@ -1544,54 +1179,40 @@ export function createAlertsWorkspace(deps) {
       void workflow.save(async () => {
         if (!topicIds.length) throw new Error('Choose at least one topic.');
         const settings = { topic_ids: topicIds };
-        if (currentDevice && currentDevice.mode === snapshot.mode) {
-          if (snapshot.mode === 'direct' && (directConnection.state === 'reconnect' || currentDevice.status === 'reconnect_required')) {
+        if (currentDevice) {
+          if (needsRenewal()) {
             currentDevice = await write(PUBLIC + '/subscriptions/me/refresh', 'POST',
               { subscription: await directSubscription(true) }, { headers: authorize(), csrf: false });
             if (currentDevice.status === 'reconnect_required') throw new Error('The browser connection could not be renewed. Try reconnecting again.');
             directConnection = { state: 'connected' };
           }
-          currentDevice = await write(PUBLIC + '/subscriptions/me', 'PUT', settings, { headers: authorize(), csrf: false });
-          if (device.mode === 'direct') await syncDirectWorkerDevice(navigator, device);
-          return { managed: true };
-        }
-        if (currentDevice) throw new Error('Disconnect the previous notification connection before reconnecting.');
-        if (!snapshot.push_enabled) throw new Error('Push notifications are not ready. Try again after the administrator finishes setup.');
-        if (snapshot.mode === 'direct') {
+          await write(PUBLIC + '/subscriptions/me', 'PUT', settings, { headers: authorize(), csrf: false });
+          await syncDirectWorkerDevice(navigator, device);
+        } else {
+          if (!snapshot.push_enabled) throw new Error('Browser notifications are not ready. Ask the administrator to finish setup.');
           settings.subscription = await directSubscription();
-        }
-        settings.topic_ids = settings.topic_ids.filter(id => availableAlertTopics(snapshot.topics).some(topic => topic.id === id));
-        if (!settings.topic_ids.length) throw new Error('Choose at least one available topic.');
-        const result = await write(PUBLIC + '/enrollments', 'POST', settings, { csrf: false });
-        device = saveAlertDevice(window.localStorage, { id: result.device_id || result.id,
-          manage_token: result.manage_token, mode: snapshot.mode,
-          status: result.status === 'pending' ? 'pending' : 'connected', expires_at_ms: result.expires_at_ms });
-        if (device.mode === 'direct') await syncDirectWorkerDevice(navigator, device);
-        return result;
-      }, { saving: currentDevice ? 'Saving topics…' : 'Connecting notifications…',
-        onSuccess: async result => {
-          if (result.managed) { localModal.setDirty(false); localModal.close(); await renderPublic(); return; }
-          if (result.status === 'pending') {
-            localModal.setDirty(false); showEnrollmentLink(result); renderFields();
-            localModal.focus(connection.querySelector('a') || cancel);
-          }
-          else if (result.status === 'reconnect_required') {
+          settings.topic_ids = settings.topic_ids.filter(id => availableAlertTopics(snapshot.topics).some(topic => topic.id === id));
+          if (!settings.topic_ids.length) throw new Error('Choose at least one available topic.');
+          const result = await write(PUBLIC + '/enrollments', 'POST', settings, { csrf: false });
+          device = saveAlertDevice(window.localStorage, { id: result.device_id, manage_token: result.manage_token, mode: 'direct', status: 'connected' });
+          await syncDirectWorkerDevice(navigator, device);
+          if (result.status === 'reconnect_required') {
             currentDevice = await requestJson(PUBLIC + '/subscriptions/me', { headers: authorize(), csrf: false, signal, page: false });
-            directConnection = { state: 'reconnect', message: 'The notification connection expired. Open Notification settings to reconnect this device.' };
-            localModal.setDirty(false); renderFields();
-            workflow.showFeedback('warning', 'This saved connection expired. Choose Reconnect notifications to renew it.');
+            directConnection = { state: 'reconnect' }; return { reconnect: true };
           }
-          else { localModal.setDirty(false); localModal.close(); await renderPublic(); }
-        } });
+        }
+      }, { saving: currentDevice ? 'Saving topics…' : 'Connecting notifications…',
+        onSuccess: async result => { localModal.setDirty(false);
+          if (result?.reconnect) { renderFields(); workflow.showFeedback('warning', 'The browser connection expired. Reconnect notifications to renew it.'); }
+          else { localModal.close(); await renderPublic(); } } });
     });
-    localModal.focus(device?.status === 'pending' ? cancel : fields.querySelector('input') || save);
+    renderFields(); localModal.focus(fields.querySelector('input') || save);
   }
 
   function close() {
     disposed = true;
     cleanupPublicHistory?.();
     managementTableController.widthObserver?.disconnect();
-    clearTimeout(pollTimer);
     publicGuide = null;
     if (!guideMode && view === 'public' && originalManifest != null) document.querySelector('link[rel="manifest"]')?.setAttribute('href', originalManifest);
   }

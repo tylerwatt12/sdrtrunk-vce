@@ -36,7 +36,7 @@ export function createTopicsGuideData({ signal, deviceConnected = false } = {}) 
       throw new Error('Topics examples only read local sample data.');
     }
     if (url.pathname === ROOT + '/topics' && !url.search) {
-      return { enabled: true, push_enabled: true, mode: 'proxy', topics: clone(topics) };
+      return { enabled: true, push_enabled: true, mode: 'direct', topics: clone(topics) };
     }
     if (url.pathname === ROOT + '/history' &&
         [...url.searchParams.keys()].every(key => ['limit', 'offset', 'topic_id'].includes(key))) {
@@ -53,6 +53,6 @@ export function createTopicsGuideData({ signal, deviceConnected = false } = {}) 
     throw new Error(`Unsupported Topics example request: ${method} ${url.pathname}`);
   };
   const guideDevice = deviceConnected ? { id: 'guide-notification-device',
-    manage_token: 'guide-only-notification-token', mode: 'proxy', status: 'connected', expires_at_ms: 0 } : null;
+    manage_token: 'guide-only-notification-token', mode: 'direct', status: 'connected', expires_at_ms: 0 } : null;
   return { requestJson, guideDevice, requests };
 }
