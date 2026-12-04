@@ -73,6 +73,19 @@ class KeyManagementDiagnosticPrivacyTest
         assertTrue(sequence.toString().contains(SENTINEL));
     }
 
+    @Test void invalidUserDataCannotBypassApplicationPrivacyThroughGenericFallback()
+    {
+        for(int sap: new int[]{0, 4})
+            for(PDUSequence sequence: new PDUSequence[]{sequence(22, sap, true, false, true, true),
+                sequence(22, sap, true, true, false, true), sequence(22, sap, true, true, true, false)})
+            {
+                String text = PDUMessageFactory.create(sequence, 0x293, 1000).toString();
+                assertTrue(text.contains("PAYLOAD OMITTED (INCOMPLETE OR INVALID)"));
+                assertFalse(text.contains(SENTINEL));
+                assertFalse(text.contains(" MSG:"));
+            }
+    }
+
     private static void assertSafe(String text)
     {
         assertTrue(text.contains("KEY MANAGEMENT PAYLOAD REDACTED"), text);

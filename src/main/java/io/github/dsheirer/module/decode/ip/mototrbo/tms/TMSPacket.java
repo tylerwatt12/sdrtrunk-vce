@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.ip.mototrbo.tms;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.ip.IPacket;
 import io.github.dsheirer.module.decode.ip.Packet;
 import java.util.Collections;
@@ -55,14 +56,14 @@ public class TMSPacket extends Packet
     public String getAddress() { return getHeader().getAddress(); }
     public String getSenderAddress() { return getType() == Type.TEXT ? getAddress() : ""; }
 
-    public io.github.dsheirer.module.decode.event.DecodeEventType getEventType()
+    public DecodeEventType getEventType()
     {
         return switch(getType())
         {
-            case TEXT -> io.github.dsheirer.module.decode.event.DecodeEventType.TEXT_MESSAGE;
-            case ACKNOWLEDGEMENT -> io.github.dsheirer.module.decode.event.DecodeEventType.ACKNOWLEDGE;
-            case NEGATIVE_ACKNOWLEDGEMENT -> io.github.dsheirer.module.decode.event.DecodeEventType.RESPONSE;
-            case UNKNOWN -> io.github.dsheirer.module.decode.event.DecodeEventType.UDP_PACKET;
+            case TEXT -> DecodeEventType.TEXT_MESSAGE;
+            case ACKNOWLEDGEMENT -> DecodeEventType.ACKNOWLEDGE;
+            case NEGATIVE_ACKNOWLEDGEMENT -> DecodeEventType.RESPONSE;
+            case UNKNOWN -> DecodeEventType.UDP_PACKET;
         };
     }
 

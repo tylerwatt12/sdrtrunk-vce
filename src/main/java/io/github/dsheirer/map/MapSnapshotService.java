@@ -16,6 +16,7 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.radio.ResolvedRadioIdentity;
 import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.module.decode.event.LocationDetails;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.traffic.P25SubscriberIdentity;
 import io.github.dsheirer.module.decode.traffic.RadioSystemKey;
@@ -109,9 +110,10 @@ public final class MapSnapshotService implements Listener<IDecodeEvent>, AutoClo
         Identifier configuration = identifiers.getIdentifier(IdentifierClass.CONFIGURATION, Form.UNIQUE_ID, Role.ANY);
         Identifier wacn = identifiers.getIdentifier(IdentifierClass.NETWORK, Form.WACN, Role.BROADCAST);
         Identifier networkSystem = identifiers.getIdentifier(IdentifierClass.NETWORK, Form.SYSTEM, Role.BROADCAST);
+        LocationDetails details = plottable.getLocationDetails();
         Ingress observation = new Ingress(from, system, configuration, identifiers.getAliasListConfiguration(),
             location.getLatitude(), location.getLongitude(), plottable.getTimeStart(), plottable.getHeading(),
-            plottable.getSpeed(), wacn, networkSystem);
+            plottable.getSpeed(), wacn, networkSystem, details != null ? details.quality() : null);
         if(mIngress.offer(observation))
         {
             LockSupport.unpark(mWorker);
@@ -199,7 +201,9 @@ public final class MapSnapshotService implements Listener<IDecodeEvent>, AutoClo
     {
         if(!Double.isFinite(ingress.latitude()) || !Double.isFinite(ingress.longitude()) ||
             Math.abs(ingress.latitude()) > 90 || Math.abs(ingress.longitude()) > 180 ||
-            (Math.abs(ingress.latitude()) <= 0.01 && Math.abs(ingress.longitude()) <= 0.01))
+            (ingress.fixQuality() != null && !ingress.fixQuality().hasFix()) ||
+            (ingress.fixQuality() == null && Math.abs(ingress.latitude()) <= 0.01 &&
+                Math.abs(ingress.longitude()) <= 0.01))
         {
             mInvalidObservations.incrementAndGet();
             return false;
@@ -339,7 +343,7 @@ public final class MapSnapshotService implements Listener<IDecodeEvent>, AutoClo
     private record Ingress(Identifier from, Identifier system, Identifier configuration,
                            AliasListConfigurationIdentifier aliasList,
                            double latitude, double longitude, long timestampMs, double heading, double speedKph,
-                           Identifier wacn, Identifier networkSystem)
+                           Identifier wacn, Identifier networkSystem, LocationDetails.FixQuality fixQuality)
     {
     }
 

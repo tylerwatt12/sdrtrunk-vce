@@ -20,6 +20,7 @@ import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
 import io.github.dsheirer.identifier.configuration.SystemConfigurationIdentifier;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
+import io.github.dsheirer.module.decode.event.LocationDetails;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifiedRadioIdentifier;
@@ -288,6 +289,29 @@ class MapSnapshotServiceTest
             service.receive(event(3, 40, -83, 3_000));
             await(() -> service.snapshot().entities().size() == 1);
             assertEquals(2, service.invalidObservations());
+        }
+    }
+
+    @Test
+    void explicitFixQualityControlsAdmissionWhileLegacyZeroHeuristicIsPreserved() throws Exception
+    {
+        try(MapSnapshotService service = new MapSnapshotService((aliasList, identifier) -> null, 8, 8, 2))
+        {
+            PlottableDecodeEvent fix = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, 1_000)
+                .identifiers(event(1, 0, 0, 1_000).getIdentifierCollection()).location(new GeoPosition(0, 0))
+                .locationDetails(new LocationDetails(LocationDetails.FixQuality.GPS_FIX,
+                    LocationDetails.TimeStatus.UNKNOWN, null, null, 1_000, false)).build();
+            PlottableDecodeEvent noFix = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, 2_000)
+                .identifiers(event(2, 40, -83, 2_000).getIdentifierCollection()).location(new GeoPosition(40, -83))
+                .locationDetails(new LocationDetails(LocationDetails.FixQuality.NO_FIX,
+                    LocationDetails.TimeStatus.VALID, 1, null, 2_000, false)).build();
+            service.receive(fix);
+            service.receive(noFix);
+            service.receive(event(3, 0, 0, 3_000));
+            await(() -> service.snapshot().entities().size() == 1 && service.invalidObservations() == 2);
+            assertEquals("1", service.snapshot().entities().getFirst().identifier());
+            assertEquals(0, service.snapshot().entities().getFirst().positions().getFirst().latitude());
+            assertEquals(0, service.snapshot().entities().getFirst().positions().getFirst().longitude());
         }
     }
 

@@ -268,6 +268,14 @@ public class PDUSequence implements IBitErrorProvider
             return sb.toString();
         }
 
+        // Failed outer integrity/completeness prevents safe application classification. In particular, do not
+        // bypass ARS credential redaction by dumping a damaged IP/UDP packet as a generic sequence.
+        if(!isValid())
+        {
+            sb.append(" PAYLOAD OMITTED (INCOMPLETE OR INVALID)");
+            return sb.toString();
+        }
+
         if(!mDataBlocks.isEmpty())
         {
             sb.append(" MSG:");
