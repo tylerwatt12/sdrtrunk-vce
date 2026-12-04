@@ -228,6 +228,24 @@ public class PDUSequence implements IBitErrorProvider
         return errorCount;
     }
 
+    /**
+     * Recognizes the packet SAP even when integrity or completeness failed, so diagnostics never dump a potentially
+     * key-bearing body. SAP 40/41 are decimal (0x28/0x29), not KMM message-type numbers.
+     */
+    public boolean isKeyManagement()
+    {
+        BinaryMessage header = getHeader().getMessage();
+        if(header == null || header.size() < 16) return false;
+        switch(getHeader().getFormat())
+        {
+            case PACKET_DATA, UNCONFIRMED_MULTI_BLOCK_TRUNKING_CONTROL:
+                int sap = header.getInt(10, 15);
+                return sap == 40 || sap == 41;
+            default:
+                return false;
+        }
+    }
+
     public String toString()
     {
         StringBuilder sb = new StringBuilder();
@@ -243,6 +261,12 @@ public class PDUSequence implements IBitErrorProvider
         sb.append(" ").append(getHeader().toString());
 
         sb.append(" DATA BLOCKS:").append(mDataBlocks.size());
+
+        if(isKeyManagement())
+        {
+            sb.append(" KEY MANAGEMENT PAYLOAD REDACTED");
+            return sb.toString();
+        }
 
         if(!mDataBlocks.isEmpty())
         {

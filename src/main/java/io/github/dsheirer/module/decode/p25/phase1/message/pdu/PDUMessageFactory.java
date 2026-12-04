@@ -109,6 +109,10 @@ public class PDUMessageFactory
             return invalid;
         }
 
+        // Key-management bodies (including unsupported types) are metadata-only. Do not interpret an unconfirmed
+        // key-management SAP as an UMBTC opcode or send its body through a generic raw payload formatter.
+        if(pduSequence.isKeyManagement()) return new PDUSequenceMessage(pduSequence, nac, timestamp);
+
         switch(pduSequence.getHeader().getFormat())
         {
             case ALTERNATE_MULTI_BLOCK_TRUNKING_CONTROL:
@@ -155,6 +159,7 @@ public class PDUMessageFactory
      */
     public static P25P1Message createPacketData(PDUSequence pduSequence, int nac, long timestamp)
     {
+        if(pduSequence.isKeyManagement()) return new PDUSequenceMessage(pduSequence, nac, timestamp);
         PacketHeader packetHeader = (PacketHeader)pduSequence.getHeader();
 
         switch(packetHeader.getServiceAccessPoint())
