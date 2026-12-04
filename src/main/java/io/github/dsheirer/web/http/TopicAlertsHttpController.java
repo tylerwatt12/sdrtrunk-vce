@@ -3,14 +3,13 @@ package io.github.dsheirer.web.http;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
-import io.github.dsheirer.alerts.AlertDevice;
+import io.github.dsheirer.alerts.NotificationDestination;
 import io.github.dsheirer.alerts.AlertAction;
 import io.github.dsheirer.alerts.AlertRule;
 import io.github.dsheirer.alerts.AlertTopic;
 import io.github.dsheirer.alerts.TopicAlertConfiguration;
 import io.github.dsheirer.alerts.TopicAlertService;
-import io.github.dsheirer.alerts.delivery.PublicAccessVerifier;
-import io.github.dsheirer.alerts.delivery.PushDeliveryService;
+import io.github.dsheirer.alerts.delivery.NotificationDeliveryService;
 import io.github.dsheirer.web.auth.AccessTier;
 import io.github.dsheirer.web.auth.WebAccessService;
 import io.github.dsheirer.web.auth.WebCapability;
@@ -35,7 +34,7 @@ public final class TopicAlertsHttpController
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Logger LOG = LoggerFactory.getLogger(TopicAlertsHttpController.class);
     private final TopicAlertService mAlerts;
-    private final PushDeliveryService mPush;
+    private final NotificationDeliveryService mDelivery;
     private final Supplier<Map<String,Object>> mOptions;
     private final Runnable mConfigurationChanged;
     private final WebAccessService mAccess;
@@ -43,29 +42,29 @@ public final class TopicAlertsHttpController
     private final RelatedContentResolver mRelatedContent;
     private final Map<String,Admission> mAdmissions = new ConcurrentHashMap<>();
 
-    public TopicAlertsHttpController(TopicAlertService alerts, PushDeliveryService push,
+    public TopicAlertsHttpController(TopicAlertService alerts, NotificationDeliveryService delivery,
                                     Supplier<Map<String,Object>> options)
     {
-        this(alerts, push, options, () -> { });
+        this(alerts, delivery, options, () -> { });
     }
 
-    public TopicAlertsHttpController(TopicAlertService alerts, PushDeliveryService push,
+    public TopicAlertsHttpController(TopicAlertService alerts, NotificationDeliveryService delivery,
                                     Supplier<Map<String,Object>> options, Runnable configurationChanged)
     {
-        this(alerts, push, options, configurationChanged, null);
+        this(alerts, delivery, options, configurationChanged, null);
     }
 
-    public TopicAlertsHttpController(TopicAlertService alerts, PushDeliveryService push,
+    public TopicAlertsHttpController(TopicAlertService alerts, NotificationDeliveryService delivery,
                                     Supplier<Map<String,Object>> options, Runnable configurationChanged, WebAccessService access)
     {
-        this(alerts, push, options, configurationChanged, access, null, null);
+        this(alerts, delivery, options, configurationChanged, access, null, null);
     }
 
-    public TopicAlertsHttpController(TopicAlertService alerts, PushDeliveryService push,
+    public TopicAlertsHttpController(TopicAlertService alerts, NotificationDeliveryService delivery,
                                     Supplier<Map<String,Object>> options, Runnable configurationChanged,
                                     WebAccessService access, WebRequestSecurity security, RelatedContentResolver relatedContent)
     {
-        mAlerts = alerts; mPush = push; mOptions = options; mConfigurationChanged = configurationChanged; mAccess = access;
+        mAlerts = alerts; mDelivery = delivery; mOptions = options; mConfigurationChanged = configurationChanged; mAccess = access;
         mSecurity = security; mRelatedContent = relatedContent;
     }
 
@@ -122,18 +121,7 @@ public final class TopicAlertsHttpController
         catch(IllegalStateException exception)
         {
             if(admin) ApiHttpResponse.sendError(exchange, 503, "alerts_unavailable", "Notifications are temporarily unavailable. Try again later.");
-            else ApiHttpResponse.sendError(exchange, 409, "alerts_not_ready", "Notifications are not ready. Ask the administrator to finish push setup.");
-        }
-        catch(io.github.dsheirer.alerts.delivery.RadioResolvePushClient.GatewayException exception)
-        {
-            int status = exception.status();
-            if(status == 401 || status == 403)
-                ApiHttpResponse.sendError(exchange, 403, "gateway_not_approved", "The cloud connection is not approved. Check the approval status.");
-            else if(status == 429)
-                ApiHttpResponse.sendError(exchange, 429, "gateway_busy", "Too many requests. Try again later.");
-            else if(status == 404 || status >= 500)
-                ApiHttpResponse.sendError(exchange, 503, "gateway_unavailable", "The cloud notification service is unavailable. Try again later.");
-            else ApiHttpResponse.sendError(exchange, 422, "gateway_request_rejected", "The cloud notification service did not accept this request. Check the notification settings and try again.");
+            else ApiHttpResponse.sendError(exchange, 409, "alerts_not_ready", "Notifications are not ready. Ask the administrator to finish notification setup.");
         }
         catch(IOException exception)
         {
@@ -152,8 +140,8 @@ public final class TopicAlertsHttpController
     /** Only fixed operation names and exception types reach logs; subscription material never does. */
     enum FailureOperation
     {
-        ADMIN_SETUP, ADMIN_TOPICS, ADMIN_RULES, ADMIN_PUBLIC_TEST, ADMIN_REGISTRATION, ADMIN_REQUEST,
-        PUBLIC_TOPICS, PUBLIC_HISTORY, PUBLIC_PAIRING, PUBLIC_PAIRING_STATUS, PUBLIC_SUBSCRIPTION_READ,
+        ADMIN_SETUP, ADMIN_TOPICS, ADMIN_RULES, ADMIN_DESTINATIONS, ADMIN_REQUEST,
+        PUBLIC_TOPICS, PUBLIC_HISTORY, PUBLIC_PAIRING, PUBLIC_SUBSCRIPTION_READ,
         PUBLIC_SUBSCRIPTION_SAVE, PUBLIC_UNSUBSCRIBE, PUBLIC_SUBSCRIPTION_REFRESH, PUBLIC_REQUEST
     }
 
@@ -164,8 +152,8 @@ public final class TopicAlertsHttpController
             case "/config" -> FailureOperation.ADMIN_SETUP;
             case "/topics" -> FailureOperation.ADMIN_TOPICS;
             case "/rules" -> FailureOperation.ADMIN_RULES;
-            case "/public-test" -> FailureOperation.ADMIN_PUBLIC_TEST;
-            case "/registration" -> FailureOperation.ADMIN_REGISTRATION;
+            case "/notifications" -> FailureOperation.ADMIN_SETUP;
+            case "/destinations" -> FailureOperation.ADMIN_DESTINATIONS;
             default -> path.startsWith("/topics/") ? FailureOperation.ADMIN_TOPICS :
                 path.startsWith("/rules/") ? FailureOperation.ADMIN_RULES : FailureOperation.ADMIN_REQUEST;
         };
@@ -182,8 +170,7 @@ public final class TopicAlertsHttpController
                 case "DELETE" -> FailureOperation.PUBLIC_UNSUBSCRIBE;
                 default -> FailureOperation.PUBLIC_REQUEST;
             };
-            default -> path.startsWith("/enrollments/") ? FailureOperation.PUBLIC_PAIRING_STATUS :
-                path.startsWith("/history/") ? FailureOperation.PUBLIC_HISTORY : FailureOperation.PUBLIC_REQUEST;
+            default -> path.startsWith("/history/") ? FailureOperation.PUBLIC_HISTORY : FailureOperation.PUBLIC_REQUEST;
         };
     }
 
@@ -217,22 +204,15 @@ public final class TopicAlertsHttpController
                 if("GET".equals(method)) send(exchange, config());
                 else if("PUT".equals(method))
                 {
-                    JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("revision", "enabled", "mode", "site_url", "sender_label", "test_token"));
-                    long revision = revision(body);
+                    JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("revision", "enabled", "site_url", "sender_label"));
                     TopicAlertConfiguration current = mAlerts.configuration();
-                    if(!body.path("enabled").isBoolean()) throw new IllegalArgumentException("Choose whether notifications are enabled");
-                    boolean enabled = body.path("enabled").asBoolean();
-                    String mode = text(body, "mode", 16);
-                    String url = "direct".equals(mode) ? PublicAccessVerifier.normalizeUrl(text(body, "site_url", 2048)) : "";
-                    if(enabled && "direct".equals(mode) && !mPush.verifier().passed(url, body.path("test_token").asText()))
-                    {
-                        ApiHttpResponse.sendError(exchange, 422, "public_test_required", "Test public HTTPS access for this URL before saving Direct delivery."); return;
-                    }
-                    var push = new TopicAlertConfiguration.PushSettings(enabled, mode, url,
-                        body.path("sender_label").asText(current.push().senderLabel()));
-                    mAlerts.updateConfiguration(new TopicAlertConfiguration(current.revision(), push, current.topics(), current.rules(), current.builtinActionButtonEnabled()), revision);
+                    if(!body.path("enabled").isBoolean()) throw new IllegalArgumentException("Choose whether alerts are enabled");
+                    String url = text(body, "site_url", 2048).strip();
+                    if(!url.isEmpty()) url = NotificationDeliveryService.normalizeSiteUrl(url);
+                    mAlerts.updateConfiguration(new TopicAlertConfiguration(current.revision(), body.path("enabled").asBoolean(),
+                        text(body, "sender_label", 80), url, current.topics(), current.rules(), current.builtinActionButtonEnabled()), revision(body));
                     mConfigurationChanged.run();
-                    send(exchange, config());
+                    send(exchange, notifications());
                 }
                 else WebHttpSupport.methodNotAllowed(exchange, "GET, PUT");
             }
@@ -269,29 +249,46 @@ public final class TopicAlertsHttpController
                 }
                 else WebHttpSupport.methodNotAllowed(exchange, "GET, POST, PUT");
             }
-            case "/public-test" -> {
-                if(!method(exchange, "POST")) return;
-                JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("site_url"));
-                send(exchange, mPush.verifier().test(text(body, "site_url", 2048)));
-            }
-            case "/registration" -> {
-                if("POST".equals(method))
+            case "/notifications" -> {
+                if("GET".equals(method)) send(exchange, notifications());
+                else if("PUT".equals(method))
                 {
-                    JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("sender_label"));
-                    String senderLabel = body.has("sender_label") ? text(body, "sender_label", 80) : null;
-                    send(exchange, mPush.register(senderLabel)); mConfigurationChanged.run();
+                    JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("connectors_revision", "smtp", "pushover", "browser"));
+                    mDelivery.updateSettings(body);
+                    send(exchange, notifications());
                 }
-                else if("GET".equals(method)) send(exchange, mPush.refreshRegistration());
-                else if("DELETE".equals(method)) { mPush.deregister(); send(exchange, mPush.registration()); }
-                else WebHttpSupport.methodNotAllowed(exchange, "GET, POST, DELETE");
+                else WebHttpSupport.methodNotAllowed(exchange, "GET, PUT");
+            }
+            case "/destinations" -> {
+                if(!Set.of("POST", "PUT").contains(method)) { WebHttpSupport.methodNotAllowed(exchange, "POST, PUT"); return; }
+                JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("revision", "destination"));
+                saveDestination(body.path("destination"), revision(body));
+                send(exchange, notifications());
             }
             default -> {
-                if(path.startsWith("/rules/") && exchange.getRequestURI().getRawPath().endsWith("/test"))
+                if(path.startsWith("/destinations/"))
+                {
+                    String id = path.substring("/destinations/".length());
+                    if(exchange.getRequestURI().getRawPath().endsWith("/test"))
+                    {
+                        if(!method(exchange, "POST")) return;
+                        WebHttpSupport.readJsonObject(exchange, Set.of());
+                        send(exchange, mDelivery.testDestination(id.substring(0, id.length() - 5)));
+                    }
+                    else
+                    {
+                        if(!method(exchange, "DELETE")) return;
+                        JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("revision"));
+                        mAlerts.adminDeleteDestination(id, revision(body));
+                        send(exchange, notifications());
+                    }
+                }
+                else if(path.startsWith("/rules/") && exchange.getRequestURI().getRawPath().endsWith("/test"))
                 {
                     if(!method(exchange, "POST")) return;
                     JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("revision"));
                     long revision = revision(body);
-                    if(!mPush.ready()) throw new IllegalArgumentException("Finish push setup and enable notifications before sending a test alert.");
+                    if(!mDelivery.anyConnectorReady()) throw new IllegalArgumentException("Configure a notification delivery method before sending a test alert.");
                     String id = path.substring("/rules/".length(), path.length() - "/test".length());
                     mAlerts.testRule(id, revision);
                     send(exchange, Map.of("queued", true));
@@ -313,14 +310,6 @@ public final class TopicAlertsHttpController
     private void guest(HttpExchange exchange, String path) throws Exception
     {
         String method = exchange.getRequestMethod();
-        if(path.startsWith("/public-test/"))
-        {
-            if(!method(exchange, "GET") || !WebHttpSupport.requireNoQuery(exchange)) return;
-            String challenge = path.substring("/public-test/".length());
-            if(mPush.verifier().hasChallenge(challenge)) ApiHttpResponse.sendDocument(exchange, 200, Map.of("token", challenge));
-            else WebHttpSupport.notFound(exchange);
-            return;
-        }
         if(path.startsWith("/history/"))
         {
             if(!method(exchange, "GET") || !WebHttpSupport.requireNoQuery(exchange)) return;
@@ -337,10 +326,9 @@ public final class TopicAlertsHttpController
         {
             case "/topics" -> {
                 if(!method(exchange, "GET") || !WebHttpSupport.requireNoQuery(exchange)) return;
-                var push = mAlerts.configuration().push();
                 send(exchange, Map.of("topics", mAlerts.configuration().topics().stream().filter(AlertTopic::visible).toList(),
-                    "enabled", push.enabled(), "mode", push.mode(), "push_enabled", mPush.ready(),
-                    "vapid_public_key", "direct".equals(push.mode()) ? mPush.publicKey() : ""));
+                    "enabled", mAlerts.configuration().enabled(), "mode", "direct", "push_enabled", mDelivery.ready(),
+                    "vapid_public_key", mDelivery.ready() ? mDelivery.publicKey() : ""));
             }
             case "/history" -> {
                 if(!method(exchange, "GET")) return;
@@ -357,35 +345,28 @@ public final class TopicAlertsHttpController
                 if(!method(exchange, "POST") || !WebHttpSupport.requireNoQuery(exchange)) return;
                 if(!admit(exchange)) return;
                 JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("topic_ids", "prefs", "subscription"));
-                send(exchange, mPush.enroll(topicIds(body), body.path("subscription")));
+                send(exchange, mDelivery.enroll(topicIds(body), body.path("subscription")));
             }
             case "/subscriptions/me" -> {
                 if(!WebHttpSupport.requireNoQuery(exchange)) return;
                 String token = bearer(exchange);
-                if("GET".equals(method)) send(exchange, publicDevice(mPush.managedDevice(token)));
+                if("GET".equals(method)) send(exchange, publicDevice(mDelivery.managedDestination(token)));
                 else if("PUT".equals(method))
                 {
                     JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("topic_ids", "prefs"));
-                    mPush.updateDevice(token, topicIds(body));
-                    send(exchange, publicDevice(mPush.managedDevice(token)));
+                    mDelivery.updateBrowser(token, topicIds(body));
+                    send(exchange, publicDevice(mDelivery.managedDestination(token)));
                 }
-                else if("DELETE".equals(method)) { mPush.disconnect(token); send(exchange, Map.of("status", "disconnected")); }
+                else if("DELETE".equals(method)) { mDelivery.disconnect(token); send(exchange, Map.of("status", "disconnected")); }
                 else WebHttpSupport.methodNotAllowed(exchange, "GET, PUT, DELETE");
             }
             case "/subscriptions/me/refresh" -> {
                 if(!method(exchange, "POST") || !WebHttpSupport.requireNoQuery(exchange)) return;
                 JsonNode body = WebHttpSupport.readJsonObject(exchange, Set.of("subscription"));
-                mPush.refreshSubscription(bearer(exchange), body.path("subscription"));
-                send(exchange, publicDevice(mPush.managedDevice(bearer(exchange))));
+                mDelivery.refreshSubscription(bearer(exchange), body.path("subscription"));
+                send(exchange, publicDevice(mDelivery.managedDestination(bearer(exchange))));
             }
-            default -> {
-                if(path.startsWith("/enrollments/"))
-                {
-                    if(!method(exchange, "GET") || !WebHttpSupport.requireNoQuery(exchange)) return;
-                    send(exchange, mPush.enrollment(path.substring("/enrollments/".length()), bearer(exchange)));
-                }
-                else WebHttpSupport.notFound(exchange);
-            }
+            default -> WebHttpSupport.notFound(exchange);
         }
     }
 
@@ -413,27 +394,77 @@ public final class TopicAlertsHttpController
         }).handle(exchange);
     }
 
-    private Map<String,Object> config() throws Exception
+    private Map<String,Object> config()
     {
-        var config = mAlerts.configuration(); var push = config.push();
-        return Map.of("revision", config.revision(), "enabled", push.enabled(), "mode", push.mode(), "site_url", push.siteUrl(),
-            "sender_label", push.senderLabel(), "public_access", mPush.verifier().status(push.siteUrl()),
-            "builtin_action_button_enabled", config.builtinActionButtonEnabled(),
-            "registration", mPush.registration(), "direct", Map.of("vapid_public_key", "direct".equals(push.mode()) ? mPush.publicKey() : ""));
+        var config = mAlerts.configuration();
+        return Map.of("revision", config.revision(), "enabled", config.enabled(), "site_url", config.browserSiteUrl(),
+            "sender_label", config.senderLabel(), "builtin_action_button_enabled", config.builtinActionButtonEnabled());
+    }
+
+    private Map<String,Object> notifications() throws Exception
+    {
+        Map<String,Object> result = new LinkedHashMap<>(mDelivery.settings());
+        result.put("revision", mAlerts.configuration().revision());
+        result.put("general", config());
+        result.put("topics", mAlerts.topics());
+        var statuses = mAlerts.lastDeliveryStatuses();
+        result.put("destinations", mAlerts.destinations().stream().map(destination -> {
+            var row = adminDestination(destination);
+            if(statuses.containsKey(destination.id())) row.put("last_delivery", statuses.get(destination.id()));
+            return row;
+        }).toList());
+        return result;
+    }
+
+    private void saveDestination(JsonNode body, long expectedRevision) throws Exception
+    {
+        if(!body.isObject()) throw new IllegalArgumentException("Enter a notification destination");
+        Set<String> fields = Set.of("id", "name", "enabled", "connector", "address", "user_key", "topic_ids");
+        body.fieldNames().forEachRemaining(field -> { if(!fields.contains(field)) throw new IllegalArgumentException("Unknown destination field"); });
+        String id = body.path("id").asText();
+        if(id.isEmpty()) id = java.util.UUID.randomUUID().toString();
+        NotificationDestination old = mAlerts.destination(id).orElse(null);
+        if(old != null && old.connector().equals("direct")) throw new IllegalArgumentException("Manage browser subscriptions from Topics");
+        String connector = text(body, "connector", 16);
+        NotificationDestination.Target target;
+        if("smtp".equals(connector)) target = new NotificationDestination.Email(text(body, "address", 320));
+        else if("pushover".equals(connector))
+        {
+            String key = body.path("user_key").asText();
+            if(key.isBlank() && old != null && old.target() instanceof NotificationDestination.Pushover saved) key = saved.userKey();
+            target = new NotificationDestination.Pushover(key);
+        }
+        else throw new IllegalArgumentException("Choose Email or Pushover");
+        if(!body.path("enabled").isBoolean()) throw new IllegalArgumentException("Choose whether this destination is enabled");
+        var destination = new NotificationDestination(id, text(body, "name", 80), body.path("enabled").asBoolean(), target, topicIds(body));
+        NotificationDeliveryService.validateDestination(destination);
+        mAlerts.adminSaveDestination(destination, expectedRevision);
+    }
+
+    private static Map<String,Object> adminDestination(NotificationDestination destination)
+    {
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("id", destination.id()); result.put("name", destination.name()); result.put("enabled", destination.enabled());
+        result.put("connector", destination.connector()); result.put("topic_ids", destination.topicIds());
+        if(destination.target() instanceof NotificationDestination.Email email) result.put("address", email.address());
+        else if(destination.target() instanceof NotificationDestination.Pushover pushover) result.put("user_key_saved", !pushover.userKey().isEmpty());
+        else if(destination.target() instanceof NotificationDestination.Browser browser) result.put("subscription_expired", browser.subscriptionExpired());
+        return result;
     }
 
     private Map<String,Object> catalog() throws Exception
     {
-        var config = mAlerts.configuration(); List<AlertDevice> devices = mAlerts.devices();
+        var config = mAlerts.configuration(); var destinations = mAlerts.destinations();
         List<Map<String,Object>> topics = config.topics().stream().map(topic -> {
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("id", topic.id()); row.put("name", topic.name()); row.put("description", topic.description());
             row.put("visible", topic.visible()); row.put("enabled", topic.enabled()); row.put("built_in", topic.builtIn());
             row.put("rule_count", config.rules().stream().filter(rule -> rule.topicId().equals(topic.id())).count());
-            row.put("subscription_count", devices.stream().filter(device -> device.topicIds().contains(topic.id())).count());
+            row.put("subscription_count", destinations.stream().filter(destination -> destination.topicIds().contains(topic.id())).count());
+            row.put("destination_names", destinations.stream().filter(destination -> destination.topicIds().contains(topic.id())).map(NotificationDestination::name).toList());
             return row;
         }).toList();
-        return Map.of("revision", config.revision(), "enabled", config.push().enabled(), "topics", topics, "rules", config.rules(), "options", mOptions.get(),
+        return Map.of("revision", config.revision(), "enabled", config.enabled(), "topics", topics, "rules", config.rules(), "options", mOptions.get(),
             "builtin_action_button_enabled", config.builtinActionButtonEnabled());
     }
 
@@ -448,9 +479,10 @@ public final class TopicAlertsHttpController
         return result;
     }
 
-    private static Map<String,Object> publicDevice(AlertDevice device)
+    private static Map<String,Object> publicDevice(NotificationDestination destination)
     {
-        return Map.of("device_id", device.id(), "topic_ids", device.topicIds(), "status", device.subscriptionExpired() ? "reconnect_required" : "connected", "mode", device.method());
+        var browser = (NotificationDestination.Browser)destination.target();
+        return Map.of("device_id", destination.id(), "topic_ids", destination.topicIds(), "status", browser.subscriptionExpired() ? "reconnect_required" : "connected", "mode", "direct");
     }
 
     private synchronized boolean admit(HttpExchange exchange) throws IOException

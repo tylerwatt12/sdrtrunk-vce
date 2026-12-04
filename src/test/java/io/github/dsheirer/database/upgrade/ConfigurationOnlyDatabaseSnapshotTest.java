@@ -525,7 +525,7 @@ class ConfigurationOnlyDatabaseSnapshotTest
     private static Set<String> configurationTables()
     {
         Set<String> tables = new LinkedHashSet<>(ConfigurationHistorySchema.CONFIGURATION_TABLES);
-        tables.addAll(List.of("configuration_channel_map", "activity_message_type"));
+        tables.addAll(List.of("configuration_channel_map", "activity_message_type", "topic_alert_device", "topic_alert_membership", "topic_alert_enrollment", "topic_alert_enrollment_topic"));
         tables.removeAll(List.of("topic_alert_message", "topic_alert_delivery"));
         return Set.copyOf(tables);
     }

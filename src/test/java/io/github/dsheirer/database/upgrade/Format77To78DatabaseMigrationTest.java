@@ -40,7 +40,7 @@ class Format77To78DatabaseMigrationTest
             var source = DatabaseFormatCatalog.inspectForMigration(connection);
             assertEquals(77, source.version());
             var plan = DatabaseMigrationChain.planInPlace(connection, source);
-            assertEquals(List.of("broadcastify-health-reporting-v1"), plan.steps().stream().map(
+            assertEquals(List.of("broadcastify-health-reporting-v1", "notification-connectors-v1"), plan.steps().stream().map(
                 DatabaseMigrationChain.StepPreflight::id).toList());
             assertTrue(plan.steps().stream().allMatch(ApplicationMigrationService::changesOnlyBoundedProfileData));
             Map<String,List<String>> before = retainedRows(connection);
@@ -67,8 +67,9 @@ class Format77To78DatabaseMigrationTest
             assertEquals(before, retainedRows(connection));
             assertEquals(originalTrees, trees(connection));
         }
-        ConfigurationHistoryDatabase.validatePair(database);
-        SdrTrunkDatabaseStartup.validateGlobalDatabaseForStartup(database);
+        ConfigurationHistoryDatabase.validatePairIdentity(database);
+        assertThrows(SQLException.class, () -> SdrTrunkDatabaseStartup.validateGlobalDatabaseForStartup(database),
+            "The frozen format-78 result remains a historical input to later upgrades");
         try(var connection = openPair(database))
         {
             assertEquals(DatabaseFormatCatalog.requireVersion(77).fingerprint(), SqliteSchemaValidator.fingerprint(connection));
@@ -84,7 +85,7 @@ class Format77To78DatabaseMigrationTest
     {
         Path database = populated77("owned.sqlite");
         Map<String,List<String>> before;
-        try(var connection = openPair(database)) { before = retainedRows(connection); }
+        try(var connection = openPair(database)) { before = unrelatedRetainedRows(connection); }
         assertThrows(IllegalStateException.class, () -> ApplicationDatabaseMigrator.migrateInPlace(database, phase -> {
             if(phase.equals("Validating the updated schema and configuration")) throw new IllegalStateException("injected");
         }));
@@ -93,13 +94,13 @@ class Format77To78DatabaseMigrationTest
             assertEquals(77, DatabaseFormatCatalog.inspect(connection).version());
             assertEquals("77", ConfigurationHistorySchema.metadata(connection, "activity",
                 DatabaseFormatCatalog.FORMAT_VERSION_KEY));
-            assertEquals(before, retainedRows(connection));
+            assertEquals(before, unrelatedRetainedRows(connection));
         }
         ApplicationDatabaseMigrator.migrateInPlace(database, null);
         try(var connection = openPair(database))
         {
-            assertEquals(78, DatabaseFormatCatalog.requireCurrent(connection).version());
-            assertEquals(before, retainedRows(connection));
+            assertEquals(DatabaseFormatCatalog.CURRENT_VERSION, DatabaseFormatCatalog.requireCurrent(connection).version());
+            assertEquals(before, unrelatedRetainedRows(connection));
             assertChoices(connection, database);
             assertIntegrity(connection);
         }
@@ -141,7 +142,7 @@ class Format77To78DatabaseMigrationTest
     }
 
     @Test
-    void frozen77NeedsMigrationAndFresh78AndNewerMarkersFollowStartupAdmission() throws Exception
+    void frozen77NeedsMigrationAndFreshCurrentAndNewerMarkersFollowStartupAdmission() throws Exception
     {
         Path prior = Format77TestDatabase.create(directory.resolve("frozen77.sqlite"));
         byte[] priorConfiguration = Files.readAllBytes(prior);
@@ -157,10 +158,10 @@ class Format77To78DatabaseMigrationTest
         assertArrayEquals(priorConfiguration, Files.readAllBytes(prior));
         assertArrayEquals(priorHistory, Files.readAllBytes(ActivityDatabasePath.forConfiguration(prior)));
 
-        Path current = Format78TestDatabase.create(directory.resolve("current78.sqlite"));
+        Path current = Format79TestDatabase.create(directory.resolve("current79.sqlite"));
         SdrTrunkDatabaseStartup.validateGlobalDatabaseForStartup(current);
         try(var connection = open(current); var statement = connection.createStatement())
-        { statement.executeUpdate("UPDATE database_metadata SET value='79' WHERE key='database_format_version'"); }
+        { statement.executeUpdate("UPDATE database_metadata SET value='" + (DatabaseFormatCatalog.CURRENT_VERSION + 1) + "' WHERE key='database_format_version'"); }
         byte[] future = Files.readAllBytes(current);
         try(var connection = open(current))
         {
@@ -220,8 +221,17 @@ class Format77To78DatabaseMigrationTest
             false, ignored -> {}, ignored -> {}, 78);
         assertEquals(List.of("broadcastify-health-reporting-v1"), report.steps().stream().map(
             DatabaseMigrationChain.StepReport::id).toList());
-        assertEquals(78, DatabaseFormatCatalog.requireCurrent(connection).version());
+        assertEquals(78, DatabaseFormatCatalog.inspect(connection).version());
         assertEquals("78", ConfigurationHistorySchema.metadata(connection, "activity", DatabaseFormatCatalog.FORMAT_VERSION_KEY));
+    }
+
+    /** The subsequent connector migration intentionally replaces notification configuration; provider payloads
+     * and receiver history remain byte-for-byte preservation requirements for this older feature. */
+    private static Map<String,List<String>> unrelatedRetainedRows(Connection connection) throws SQLException
+    {
+        var all = retainedRows(connection);
+        all.keySet().removeIf(key -> !key.startsWith("activity.") && !key.equals("main.configuration_broadcast_stream"));
+        return all;
     }
 
     private static Map<String,List<String>> retainedRows(Connection connection) throws SQLException

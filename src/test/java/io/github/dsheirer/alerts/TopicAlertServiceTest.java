@@ -132,14 +132,14 @@ class TopicAlertServiceTest
             null, null, 1, "rule", false, "{vce}: Radio {radio}", "{talkgroup} at {site}: {time}", "listen", true);
         try(TopicAlertService service = configured(clock, rule))
         {
-            service.saveDevice(new AlertDevice("tablet", "Tablet", "proxy", "remote-tablet", "", "", "", "b".repeat(64), List.of("fire"), false));
-            service.saveDevice(new AlertDevice("expired", "Expired", "proxy", "remote-expired", "", "", "", "c".repeat(64), List.of("fire"), true));
-            service.saveDevice(new AlertDevice("unsubscribed", "Unsubscribed", "proxy", "remote-unsubscribed", "", "", "", "d".repeat(64), List.of(), false));
-            service.saveDevice(new AlertDevice("direct", "Direct", "direct", "", "https://push.example.test/direct", "key", "auth", "e".repeat(64), List.of("fire"), false));
+            service.saveDestination(new NotificationDestination("tablet", "Tablet", true, new NotificationDestination.Email("tablet@example.test"), List.of("fire")));
+            service.saveDestination(new NotificationDestination("expired", "Expired", true, new NotificationDestination.Browser("https://push.example.test/expired", "key", "auth", "c".repeat(64), true), List.of("fire")));
+            service.saveDestination(new NotificationDestination("unsubscribed", "Unsubscribed", true, new NotificationDestination.Email("unsubscribed@example.test"), List.of()));
+            service.saveDestination(new NotificationDestination("direct", "Direct", true, new NotificationDestination.Browser("https://push.example.test/direct", "key", "auth", "e".repeat(64), false), List.of("fire")));
             long revision = service.configuration().revision();
             service.testRule("r", revision);
             List<AlertDelivery> deliveries = service.pendingDeliveries(100);
-            assertEquals(List.of("phone", "tablet"), deliveries.stream().map(AlertDelivery::deviceId).toList());
+            assertEquals(List.of("direct", "phone", "tablet"), deliveries.stream().map(AlertDelivery::destinationId).toList());
             assertEquals(1, deliveries.stream().map(AlertDelivery::alertId).distinct().count());
             for(AlertDelivery delivery: deliveries)
             {
@@ -155,7 +155,7 @@ class TopicAlertServiceTest
             assertEquals(revision, service.configuration().revision(), "Sending a test does not edit saved settings");
             service.testRule("r", revision);
             assertEquals(2, service.pendingDeliveries(100).stream().map(AlertDelivery::alertId).distinct().count(), "Repeated clicks each create a separate alert");
-            assertEquals(4, service.pendingDeliveries(100).size());
+            assertEquals(6, service.pendingDeliveries(100).size());
         }
     }
 
@@ -168,17 +168,17 @@ class TopicAlertServiceTest
         try(TopicAlertService service = configured(clock, rule))
         {
             var config = service.configuration();
-            service.updateConfiguration(new TopicAlertConfiguration(config.revision(), new TopicAlertConfiguration.PushSettings(true, "direct", "", "VCE test"),
+            service.updateConfiguration(new TopicAlertConfiguration(config.revision(), true, "VCE test", "",
                 config.topics(), config.rules()), config.revision());
-            service.saveDevice(new AlertDevice("direct", "Direct", "direct", "", "https://push.example.test/direct", "key", "auth", "e".repeat(64), List.of("fire"), false));
+            service.saveDestination(new NotificationDestination("direct", "Direct", true, new NotificationDestination.Browser("https://push.example.test/direct", "key", "auth", "e".repeat(64), false), List.of("fire")));
             service.testRule("r", service.configuration().revision());
             var delivery = service.pendingDeliveries(100).getFirst();
-            assertEquals("direct", delivery.deviceId());
-            assertEquals("direct", delivery.method());
+            assertEquals("direct", delivery.destinationId());
+            assertEquals("direct", delivery.connector());
             assertEquals("TEST: Radio Unknown", delivery.title());
             assertEquals("TEST: Group Unknown", delivery.body());
             assertEquals(AlertAction.NONE, service.historyItem(delivery.alertId()).orElseThrow().get("action"));
-            assertEquals(1, service.pendingDeliveries(100).size());
+            assertEquals(List.of("direct", "phone"), service.pendingDeliveries(100).stream().map(AlertDelivery::destinationId).toList());
         }
     }
 
@@ -215,16 +215,16 @@ class TopicAlertServiceTest
         {
             assertThrows(ConcurrentModificationException.class, () -> service.testRule("r", 1));
             assertThrows(IllegalArgumentException.class, () -> service.testRule("missing", service.configuration().revision()));
-            for(AlertTopic topic: List.of(new AlertTopic("fire", "Fire", "", false, true, false), new AlertTopic("fire", "Fire", "", true, false, false)))
+            for(AlertTopic topic: List.of(new AlertTopic("fire", "Fire", "", true, false, false)))
             {
                 service.saveTopic(topic, service.configuration().revision());
-                assertTrue(assertThrows(IllegalArgumentException.class, () -> service.testRule("r", service.configuration().revision())).getMessage().contains("enable it"));
+                assertTrue(assertThrows(IllegalArgumentException.class, () -> service.testRule("r", service.configuration().revision())).getMessage().contains("Enable this topic"));
             }
             service.saveTopic(new AlertTopic("fire", "Fire", "", true, true, false), service.configuration().revision());
             var config = service.configuration();
-            service.updateConfiguration(new TopicAlertConfiguration(config.revision(), new TopicAlertConfiguration.PushSettings(false, "proxy", "", "VCE test"),
+            service.updateConfiguration(new TopicAlertConfiguration(config.revision(), false, "VCE test", "",
                 config.topics(), config.rules()), config.revision());
-            assertEquals("Enable push notifications before testing an alert.",
+            assertEquals("Enable alerts before testing an alert.",
                 assertThrows(IllegalArgumentException.class, () -> service.testRule("r", service.configuration().revision())).getMessage());
             assertEquals(0, service.history(null, 100, 0).get("total"));
         }
@@ -283,26 +283,70 @@ class TopicAlertServiceTest
         }
     }
 
-    @Test void topicDeletionCannotEraseActiveRelayCancellationMetadata() throws Exception
+    @Test void administratorDestinationWritesUseTheExistingRevisionAndDoNotPartiallyApplyStaleEdits() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
         try(TopicAlertService service = configured(clock, rule("immediate", 0, 0, 0)))
         {
-            service.observe(event("a", START, CHANNEL, "100", "200")); service.drain();
-            var delivery = service.pendingDeliveries(1).getFirst(); service.queueRelayAlert(delivery.alertId(), "relay-alert");
-            service.deleteRule("r", service.configuration().revision()); long revision = service.configuration().revision();
-            assertEquals("Disable or hide this topic and wait for queued notifications to finish before deleting it.",
-                assertThrows(IllegalArgumentException.class, () -> service.deleteTopic("fire", revision)).getMessage());
-            assertEquals(revision, service.configuration().revision(), "Rejected deletion rolls back the revision");
-            service.saveTopic(new AlertTopic("fire", "Fire", "", false, false, false), revision);
-            assertEquals(delivery.alertId(), service.queuedRelayAlerts(100).getFirst().alertId(), "Hidden queued work remains available for suppression reconciliation");
-            assertEquals("remote-phone", service.deliveriesForAlert(delivery.alertId()).getFirst().remoteDeviceId());
-            service.completeDelivery(delivery.id(), "push_accepted", "relay-alert", "", 0);
-            service.deleteTopic("fire", service.configuration().revision()); assertTrue(service.topics().stream().noneMatch(topic -> "fire".equals(topic.id())));
+            long originalRevision = service.configuration().revision();
+            var first = new NotificationDestination("email", "Team", true, new NotificationDestination.Email("team@example.test"), List.of("fire"));
+            service.adminSaveDestination(first, originalRevision);
+            assertEquals(originalRevision + 1, service.configuration().revision());
+            var changed = new NotificationDestination("email", "Other team", true, new NotificationDestination.Email("other@example.test"), List.of());
+            assertThrows(ConcurrentModificationException.class, () -> service.adminSaveDestination(changed, originalRevision));
+            assertThrows(ConcurrentModificationException.class, () -> service.adminDeleteDestination("email", originalRevision));
+            assertEquals(first, service.destination("email").orElseThrow());
+            assertEquals(originalRevision + 1, service.configuration().revision());
+            service.observe(event("first", START, CHANNEL, "100", "200")); service.drain();
+            var oldDelivery = service.pendingDeliveries("smtp", 100).getFirst();
+            service.adminSaveDestination(changed, service.configuration().revision());
+            assertEquals("cancelled", service.delivery(oldDelivery.id()).orElseThrow().state(), "A recipient edit never retargets old pending notifications");
+            assertEquals(changed, service.destination("email").orElseThrow());
+            long beforeDelete = service.configuration().revision();
+            service.adminDeleteDestination("email", beforeDelete);
+            assertEquals(beforeDelete + 1, service.configuration().revision());
+            assertTrue(service.destination("email").isEmpty());
         }
     }
 
-    @Test void sustainedHealthAndRecoveryTrackOnlyNotifiedIncidentsAndBuiltInStartsHidden() throws Exception
+    @Test void hiddenTopicsRoutePrivatelyWithoutBrowserFanoutAndDisabledConnectorsDoNotStopHistory() throws Exception
+    {
+        AtomicLong clock = new AtomicLong(START);
+        try(TopicAlertService service = configured(clock, rule("immediate", 0, 0, 0)))
+        {
+            service.saveTopic(new AlertTopic("fire", "Fire", "", false, true, false), service.configuration().revision());
+            service.saveDestination(new NotificationDestination("email", "Private team", true,
+                new NotificationDestination.Email("team@example.test"), List.of("fire")));
+            service.observe(event("a", START, CHANNEL, "100", "200")); service.drain();
+            assertEquals(List.of("email"), service.pendingDeliveries(100).stream().map(AlertDelivery::destinationId).toList());
+            assertEquals(1, service.history(null, 100, 0).get("total"));
+            assertEquals(0, service.history(List.of("fire"), 100, 0).get("total"));
+            service.setConnectorEnabled(connector -> false);
+            clock.addAndGet(60_000);
+            service.observe(event("b", clock.get(), CHANNEL, "100", "200")); service.drain();
+            assertEquals(2, service.history(null, 100, 0).get("total"));
+            assertEquals(1, service.pendingDeliveries(100).size(), "Disabled connectors do not gain new delivery work");
+        }
+    }
+
+    @Test void hiddenAdministratorHealthTopicSendsOnlyToExplicitPrivateDestinations() throws Exception
+    {
+        AtomicLong clock = new AtomicLong(START);
+        try(TopicAlertService service = configured(clock, rule("immediate", 0, 0, 0)))
+        {
+            service.saveDestination(new NotificationDestination("admin-email", "Administrator", true,
+                new NotificationDestination.Email("admin@example.test"), List.of(AlertTopic.ADMINISTRATOR_TOPIC_ID)));
+            var issue = Map.<String,Object>of("occurrence_id", 1, "code", "usb_stall", "severity", "warning",
+                "title", "USB transfers stalled", "scope", "Tuner", "opened_at_ms", START);
+            service.observeHealth(health(List.of(issue), List.of())); service.drain();
+            assertEquals(List.of("admin-email"), service.pendingDeliveries(100).stream().map(AlertDelivery::destinationId).toList());
+            assertFalse(service.topics().stream().filter(AlertTopic::builtIn).findFirst().orElseThrow().visible());
+            assertEquals(1, service.history(null, 100, 0).get("total"));
+            assertEquals(0, service.history(List.of(AlertTopic.ADMINISTRATOR_TOPIC_ID), 100, 0).get("total"));
+        }
+    }
+
+    @Test void sustainedHealthAndRecoveryTrackOnlyNotifiedIncidents() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
         var healthRule = new AlertRule("r", "USB health", "fire", true, "health", "", "", "", "",
@@ -310,6 +354,7 @@ class TopicAlertServiceTest
             new AlertRule.Timing("sustained", 2, 0, 0), AlertRule.Schedule.always(), 0, "rule", true, "{issue}", "{state}", "details");
         try(TopicAlertService service = configured(clock, healthRule))
         {
+            service.saveTopic(new AlertTopic(AlertTopic.ADMINISTRATOR_TOPIC_ID, "Administrator alerts", "", false, false, true), service.configuration().revision());
             var issue = Map.<String,Object>of("occurrence_id", 1, "code", "usb_stall", "severity", "warning", "title", "USB transfers stalled", "scope", "Tuner", "opened_at_ms", START);
             service.observeHealth(health(List.of(issue), List.of())); service.drain();
             assertEquals(0, service.history(null, 100, 0).get("total"));
@@ -406,14 +451,14 @@ class TopicAlertServiceTest
             service.saveRule(rule("immediate", 0, 0, 0), service.configuration().revision());
             var issue = Map.<String,Object>of("occurrence_id", 1, "code", "usb_stall", "severity", "warning", "title", "USB stalled", "scope", "Tuner", "opened_at_ms", START);
             service.observeHealth(health(List.of(issue), List.of())); service.drain(); clock.addAndGet(60_000);
-            service.observeHealth(health(List.of(issue), List.of())); service.drain(); assertEquals(1, service.history(null, 100, 0).get("total"));
+            service.observeHealth(health(List.of(issue), List.of())); service.drain(); assertEquals(1, service.history(List.of("fire"), 100, 0).get("total"));
             for(int i = 0; i < 5000; i++)
             {
                 service.observe(event("traffic-" + i, clock.get(), CHANNEL, "100", "200")); if(i % 128 == 127) service.drain();
             }
-            service.drain(); assertEquals(2, service.history(null, 100, 0).get("total"));
+            service.drain(); assertEquals(2, service.history(List.of("fire"), 100, 0).get("total"));
             service.observeHealth(health(List.of(issue), List.of())); service.drain();
-            assertEquals(2, service.history(null, 100, 0).get("total"), "A still-open sustained incident does not repeat after unrelated event pressure");
+            assertEquals(2, service.history(List.of("fire"), 100, 0).get("total"), "A still-open sustained incident does not repeat after unrelated event pressure");
         }
     }
 
@@ -435,7 +480,7 @@ class TopicAlertServiceTest
             service.deleteRule("r", service.configuration().revision());
             assertEquals("Radio activity", service.historyItem(delivery.alertId()).orElseThrow().get("alert_name"), "Historical name survives deleting its rule");
             service.completeDelivery(id, "opened", "remote", "", 0);
-            service.completeDelivery(id, "queued", "remote", "", 0);
+            service.completeDelivery(id, "accepted", "remote", "", 0);
             assertEquals("opened", service.delivery(id).orElseThrow().state());
             service.saveTopic(new AlertTopic("fire", "Renamed fire", "", false, true, false), service.configuration().revision());
             assertTrue(service.historyItem(delivery.alertId()).isEmpty());
@@ -444,7 +489,7 @@ class TopicAlertServiceTest
             assertThrows(ConcurrentModificationException.class, () -> service.saveTopic(new AlertTopic("other", "Other", "", true, true, false), 1));
         }
         assertEquals("Renamed fire", store.configuration().topics().stream().filter(t -> t.id().equals("fire")).findFirst().orElseThrow().name());
-        assertTrue(store.findDeviceByTokenHash("a".repeat(64)).isPresent());
+        assertTrue(store.findBrowserByTokenHash("a".repeat(64)).isPresent());
         assertEquals("opened", store.delivery(1).orElseThrow().state());
     }
 
@@ -455,9 +500,9 @@ class TopicAlertServiceTest
     }
     private static void configure(TopicAlertService service, AlertRule rule) throws Exception
     {
-        service.updateConfiguration(new TopicAlertConfiguration(1, new TopicAlertConfiguration.PushSettings(true, "proxy", "", "VCE test"),
+        service.updateConfiguration(new TopicAlertConfiguration(1, true, "VCE test", "",
             List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule)), 1);
-        service.saveDevice(new AlertDevice("phone", "Phone", "proxy", "remote-phone", "", "", "", "a".repeat(64), List.of("fire"), false));
+        service.saveDestination(new NotificationDestination("phone", "Phone", true, new NotificationDestination.Browser("https://push.example.test/phone", "key", "auth", "a".repeat(64), false), List.of("fire")));
     }
     private static AlertRule rule(String mode, int minutes, int count, int window)
     {

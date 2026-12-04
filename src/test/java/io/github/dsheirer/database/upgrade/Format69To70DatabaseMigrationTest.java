@@ -170,12 +170,15 @@ class Format69To70DatabaseMigrationTest
     private static Map<String,List<String>> snapshot(Connection connection, boolean upgradedPreferences,
         boolean excludeNewKeyDefault) throws Exception
     {
+        boolean currentNotifications = upgradedPreferences || DatabaseFormatCatalog.inspect(connection).version() >= 79;
         Map<String,List<String>> result = new LinkedHashMap<>(); List<String> tables = new ArrayList<>();
         try(var query = connection.createStatement(); var values = query.executeQuery(
             "SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name"))
         { while(values.next()) tables.add(values.getString(1)); }
         for(String table: tables)
         {
+            // Only full-current comparisons exclude notification objects explicitly replaced in format 79.
+            if(currentNotifications && CurrentFormatTestDatabase.replacedNotificationTable(table)) continue;
             if(table.equals("p25_site_bsi"))
             {
                 // No source callsign rows exist in this frozen pair; do not ignore an invented BSI fact.
@@ -188,6 +191,7 @@ class Format69To70DatabaseMigrationTest
             {
                 while(values.next())
                 {
+                    if(currentNotifications && CurrentFormatTestDatabase.retiredNotificationRow(table, values)) continue;
                     if(excludeNewKeyDefault && table.equals("application_settings") &&
                         "voice.encryption_keys".equals(values.getString("key"))) continue;
                     StringBuilder row = new StringBuilder();
@@ -195,7 +199,9 @@ class Format69To70DatabaseMigrationTest
                     {
                         if(CurrentFormatTestDatabase.addedHistoryColumn(table, values, index) ||
                             CurrentFormatTestDatabase.addedAudioOrderPreference(table, values, index)) continue;
-                        Object value = values.getObject(index);
+                        Object value = currentNotifications && table.equals("application_settings") &&
+                            values.getString("key").equals("alert.configuration") ?
+                            CurrentFormatTestDatabase.retainedValue(table, values, index, DatabaseFormatCatalog.CURRENT_VERSION) : values.getObject(index);
                         if(upgradedPreferences && table.equals("web_user"))
                         {
                             String column = values.getMetaData().getColumnName(index);

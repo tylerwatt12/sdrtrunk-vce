@@ -329,7 +329,7 @@ class NightlyFormat20ToCurrentMigrationTest
                     "'database_role','configuration_history_pair_id')";
                 case "application_settings" -> " WHERE key NOT IN " +
                     "('setup_wizard','remote.links','audio.paging_tones','alert.configuration')" +
-                    (excludeCurrentDefaults ? " AND key NOT IN ('receiver.nicknames','voice.encryption_keys')" : "");
+                    (excludeCurrentDefaults ? " AND key NOT IN ('receiver.nicknames','voice.encryption_keys','alerts.notification.connectors')" : "");
                 // New tables may acquire their own allocator. Every original table's high-water mark must survive.
                 case "sqlite_sequence" -> " WHERE name IN (" + tables.keySet().stream()
                     .map(name -> "'" + name + "'").collect(java.util.stream.Collectors.joining(",")) + ")";

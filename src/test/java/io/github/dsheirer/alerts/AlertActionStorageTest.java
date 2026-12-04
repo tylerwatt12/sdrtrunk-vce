@@ -66,7 +66,7 @@ class AlertActionStorageTest
     }
     private static void configure(TopicAlertService service, AlertRule rule) throws Exception
     {
-        service.updateConfiguration(new TopicAlertConfiguration(1, new TopicAlertConfiguration.PushSettings(true, "proxy", "", "VCE"),
+        service.updateConfiguration(new TopicAlertConfiguration(1, true, "VCE", "",
             List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule)), 1);
     }
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> items(TopicAlertService service) throws Exception

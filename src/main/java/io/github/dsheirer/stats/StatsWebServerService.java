@@ -569,7 +569,7 @@ public class StatsWebServerService implements AutoCloseable
         if(mServices.mTopicAlertService != null)
         {
             TopicAlertsHttpController alerts = new TopicAlertsHttpController(mServices.mTopicAlertService,
-                mServices.mPushDeliveryService, mServices::topicAlertOptions, mServices::reconcileTopicAlertObservation, mWebAccessService,
+                mServices.mNotificationDeliveryService, mServices::topicAlertOptions, mServices::reconcileTopicAlertObservation, mWebAccessService,
                 mWebRequestSecurity, callRelations::resolve);
             server.createContext(TopicAlertsHttpController.ADMIN_PATH, mWebRequestSecurity.protectApi(
                 WebCapability.ADMIN_SETTINGS, alerts::handleAdmin));

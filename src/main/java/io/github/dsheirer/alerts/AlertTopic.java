@@ -3,7 +3,7 @@ package io.github.dsheirer.alerts;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** A stable receiver-owned topic. Visibility controls both guest access and notification delivery. */
+/** A stable receiver-owned topic. Visibility controls public history and browser subscriptions; explicit administrator routes may be private. */
 public record AlertTopic(String id, String name, String description, boolean visible, boolean enabled,
                          @JsonProperty("built_in") boolean builtIn)
 {

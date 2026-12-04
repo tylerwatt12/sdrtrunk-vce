@@ -274,7 +274,7 @@ ambiguous markerless state instead of guessing which build produced it.
 Migration steps form one ordered chain:
 
 ```text
-format 2 (Alpha 12 family) -> format 3 -> format 4 -> format 5 -> format 6 -> format 7 -> format 8 -> format 9 -> format 10 -> format 11 -> format 12 -> format 13 -> format 14 -> format 15 -> format 16 -> format 17 -> format 18 -> format 19 -> format 20 -> format 21 -> format 22 -> format 23 -> format 24 -> format 25 -> format 26 -> format 27 -> format 28 -> format 29 -> format 30 -> format 31 -> format 32 -> format 33 -> format 34 -> format 35 -> format 36 -> format 37 -> format 38 -> format 39 -> format 40 -> format 41 -> format 42 -> format 43 -> format 44 -> format 45 -> format 46 -> format 47 -> format 48 -> format 49 -> format 50 -> format 51 -> format 52 -> format 53 -> format 54 -> format 55 -> format 56 -> format 57 -> format 58 -> format 59 -> format 60 -> format 61 -> format 62 -> format 63 -> format 64 -> format 65 -> format 66 -> format 67 -> format 68 -> format 69 -> format 70 -> format 71 -> format 72 -> format 73 -> format 74 -> format 75 -> format 76 -> format 77 -> format 78 (current)
+format 2 (Alpha 12 family) -> format 3 -> format 4 -> format 5 -> format 6 -> format 7 -> format 8 -> format 9 -> format 10 -> format 11 -> format 12 -> format 13 -> format 14 -> format 15 -> format 16 -> format 17 -> format 18 -> format 19 -> format 20 -> format 21 -> format 22 -> format 23 -> format 24 -> format 25 -> format 26 -> format 27 -> format 28 -> format 29 -> format 30 -> format 31 -> format 32 -> format 33 -> format 34 -> format 35 -> format 36 -> format 37 -> format 38 -> format 39 -> format 40 -> format 41 -> format 42 -> format 43 -> format 44 -> format 45 -> format 46 -> format 47 -> format 48 -> format 49 -> format 50 -> format 51 -> format 52 -> format 53 -> format 54 -> format 55 -> format 56 -> format 57 -> format 58 -> format 59 -> format 60 -> format 61 -> format 62 -> format 63 -> format 64 -> format 65 -> format 66 -> format 67 -> format 68 -> format 69 -> format 70 -> format 71 -> format 72 -> format 73 -> format 74 -> format 75 -> format 76 -> format 77 -> format 78 -> format 79 (current)
 ```
 
 Each step owns exactly one `N -> N+1` transformation. The runner repeatedly applies the next registered step until it
@@ -478,6 +478,21 @@ configuration allowance, with free-space headroom separate. Format 77 remains an
 authoritative marker distinguishes its identical DDL from format 78. An older build refuses the newer format before
 it can discard the saved reporting choice. Fresh creation records format 78; normal startup validates without
 migration. Broadcastify's outbound report contract is unchanged.
+
+The format 78-to-79 step replaces hosted push with local notification connectors while preserving Direct browser
+Web Push. Topics, rules, schedules, repeat settings, immutable alert history, Direct destination IDs, management-token
+hashes, VAPID keys and subscribed topics survive. SMTP and Pushover begin disabled. The alert enable choice remains
+separate from the enabled delivery mechanisms. Hidden topics can now send to explicitly configured administrator
+recipients without being exposed to public listeners.
+
+The update replaces only bounded notification destination, membership and delivery tables. It preserves delivery
+IDs and allocator state, pending Direct work and historical acceptance/open outcomes. Pending hosted deliveries are
+cancelled locally; hosted registrations, subscriptions, credentials and temporary pairing sessions are removed.
+No network request is made, and already accepted hosted notifications cannot be recalled. Old hosted messages are
+never resent through the new connectors. Every alert message, receiver Activity row/index, recording and unrelated
+setting remains untouched. Cost and transaction workspace scale with bounded configuration/notification data;
+there is no retained-Activity scan, rebuild, count or extra recovery copy. The populated format-78 fixture stays
+frozen, rollback/retry reaches the exact fresh format-79 schema, and normal startup remains validation-only.
 
 ## Shared Upgrade And Import Boundary
 
@@ -1217,7 +1232,7 @@ availability; measured zero remains distinct from unavailable. The adjacent form
 existing field, row, relationship, transcript, index, counter and allocator. Historical quality remains unknown;
 the update neither reads audio files nor guesses measurements. The populated format-11 fixture remains frozen and
 supported. The main application database is independently at
-format 78; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
+format 79; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
 at the pre-receiver setup boundary under the same manual-backup policy, without an additional automatic upgrade
 backup. Normal catalog startup validates only. A catalog upgrade failure offers retry or continuation with
 Managed Recordings unavailable, so optional catalog trouble does not prevent ordinary receiving.

@@ -6,13 +6,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpServer;
-import io.github.dsheirer.alerts.AlertDevice;
+import io.github.dsheirer.alerts.NotificationDestination;
 import io.github.dsheirer.alerts.AlertRule;
 import io.github.dsheirer.alerts.AlertTopic;
 import io.github.dsheirer.alerts.TopicAlertConfiguration;
 import io.github.dsheirer.alerts.TopicAlertService;
-import io.github.dsheirer.alerts.delivery.PushDeliveryService;
-import io.github.dsheirer.alerts.delivery.PublicAccessVerifier;
+import io.github.dsheirer.alerts.delivery.NotificationDeliveryService;
 import io.github.dsheirer.alerts.delivery.WebPushCodec;
 import io.github.dsheirer.database.SdrTrunkDatabase;
 import io.github.dsheirer.database.SdrTrunkDatabaseStartup;
@@ -52,9 +51,8 @@ class TopicAlertsHttpControllerTest
             var topic = new AlertTopic("fire", "Fire", "", true, true, false);
             f.service.saveTopic(topic, f.service.configuration().revision());
             var current = f.service.configuration();
-            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(),
-                new TopicAlertConfiguration.PushSettings(true, "direct", "https://vce.example", "VCE"),
-                current.topics(), current.rules()), current.revision());
+            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(), true, "VCE", "https://vce.example", current.topics(), current.rules(), current.builtinActionButtonEnabled()), current.revision());
+            f.enableBrowser();
             f.push.publicKey();
             new io.github.dsheirer.alerts.TopicAlertStore(f.database).publish(topic, "rule", "Rule",
                 new io.github.dsheirer.alerts.AlertEvent("call", 1000, "call", Map.of()), "Call", "Body", "details",
@@ -151,19 +149,17 @@ class TopicAlertsHttpControllerTest
             f.service.saveRule(new AlertRule("fire rule/test", "Fire activity", "fire", false, "call", "", "", "", "", "",
                 AlertRule.Condition.all(), AlertRule.Timing.immediate(), AlertRule.Schedule.always(), 60, "rule", false,
                 "Fire at {vce}", "Activity detected", "details"), f.service.configuration().revision());
-            f.service.saveDevice(new AlertDevice("subscriber", "Phone", "direct", "", "https://push.example/device",
-                "key", "auth", "a".repeat(64), List.of("fire"), false));
+            f.service.saveDestination(new NotificationDestination("subscriber", "Phone", true, new NotificationDestination.Browser("https://push.example/device", "key", "auth", "a".repeat(64), false), List.of("fire")));
             Map<String,Object> request = Map.of("revision", f.service.configuration().revision());
             assertEquals(401, f.send("POST", path, request, null, true).statusCode());
             f.login();
             var unready = f.send("POST", path, request, null, true);
             assertEquals(422, unready.statusCode());
-            assertEquals("Finish push setup and enable notifications before sending a test alert.",
+            assertEquals("Configure a notification delivery method before sending a test alert.",
                 f.body(unready).at("/error/message").asText());
             var current = f.service.configuration();
-            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(),
-                new TopicAlertConfiguration.PushSettings(true, "direct", "https://vce.example", "East"),
-                current.topics(), current.rules()), current.revision());
+            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(), true, "East", "https://vce.example", current.topics(), current.rules(), current.builtinActionButtonEnabled()), current.revision());
+            f.enableBrowser();
             long revision = f.service.configuration().revision();
             request = Map.of("revision", revision);
 
@@ -186,7 +182,7 @@ class TopicAlertsHttpControllerTest
             assertTrue(f.body(sent).path("queued").asBoolean());
             var deliveries = f.service.pendingDeliveries(100);
             assertEquals(1, deliveries.size());
-            assertEquals("subscriber", deliveries.getFirst().deviceId());
+            assertEquals("subscriber", deliveries.getFirst().destinationId());
             assertEquals("TEST: Fire at East", deliveries.getFirst().title());
             assertEquals("TEST: Activity detected", deliveries.getFirst().body());
             assertEquals("Fire activity", deliveries.getFirst().alertName());
@@ -200,83 +196,54 @@ class TopicAlertsHttpControllerTest
         }
     }
 
-    @Test void guestTopicsBypassGlobalLoginButAdminStillNeedsSessionAndDirectProof() throws Exception
+    @Test void settingsAreAdministratorOnlyAndRetiredHostedRoutesAreGone() throws Exception
     {
-        try(Fixture f = new Fixture(mDirectory.resolve("alerts.sqlite")))
+        try(Fixture f = new Fixture(mDirectory.resolve("settings-security.sqlite")))
         {
             assertEquals(200, f.send("GET", "/api/v1/alerts/topics", null, null, false).statusCode());
-            assertEquals(0, f.body(f.send("GET", "/api/v1/alerts/topics", null, null, false)).path("topics").size());
-            assertEquals(401, f.send("GET", "/api/v1/admin/alerts/topics", null, null, false).statusCode());
+            assertEquals(401, f.send("GET", "/api/v1/admin/alerts/notifications", null, null, false).statusCode());
             f.login();
-            var bad = f.send("PUT", "/api/v1/admin/alerts/config", Map.of("revision", 1, "enabled", true,
-                "mode", "direct", "site_url", "https://vce.example", "test_token", "claimed-passed"), null, true);
-            assertEquals(422, bad.statusCode());
-            assertEquals("public_test_required", f.body(bad).at("/error/code").asText());
-            assertEquals("proxy", f.service.configuration().push().mode());
-            var saved = f.send("POST", "/api/v1/admin/alerts/topics", Map.of("revision", 1, "topic", Map.of(
-                "id", "fire", "name", "Fire activity", "description", "", "visible", true, "enabled", true, "built_in", false)), null, true);
+            for(String path: List.of("registration", "public-test"))
+                assertEquals(404, f.send("GET", "/api/v1/admin/alerts/" + path, null, null, false).statusCode());
+            var saved = f.send("PUT", "/api/v1/admin/alerts/config", Map.of("revision", f.service.configuration().revision(),
+                "enabled", true, "sender_label", "Receiver", "site_url", ""), null, true);
             assertEquals(200, saved.statusCode(), saved.body());
-            assertEquals(2, f.body(saved).path("revision").asLong());
-            assertEquals(1, f.body(f.send("GET", "/api/v1/alerts/topics", null, null, false)).path("topics").size());
-            var stale = f.send("POST", "/api/v1/admin/alerts/topics", Map.of("revision", 1, "topic", Map.of(
-                "id", "other", "name", "Other", "description", "", "visible", true, "enabled", true, "built_in", false)), null, true);
-            assertEquals(409, stale.statusCode());
-        }
-    }
-
-    @Test void topicResponsesDistinguishDisabledNotificationsFromEnabledDeliveryAwaitingApproval() throws Exception
-    {
-        try(Fixture f = new Fixture(mDirectory.resolve("enabled-metadata.sqlite")))
-        {
             var publicTopics = f.body(f.send("GET", "/api/v1/alerts/topics", null, null, false));
-            assertTrue(publicTopics.path("enabled").isBoolean());
-            assertFalse(publicTopics.path("enabled").asBoolean());
-            assertFalse(publicTopics.path("push_enabled").asBoolean());
-            f.login();
-            var catalog = f.body(f.send("GET", "/api/v1/admin/alerts/topics", null, null, false));
-            assertTrue(catalog.path("enabled").isBoolean());
-            assertFalse(catalog.path("enabled").asBoolean());
-
-            var enabled = f.send("PUT", "/api/v1/admin/alerts/config", Map.of("revision", f.service.configuration().revision(),
-                "enabled", true, "mode", "proxy", "sender_label", "County alerts"), null, true);
-            assertEquals(200, enabled.statusCode(), enabled.body());
-            assertEquals("unregistered", f.body(enabled).at("/registration/status").asText());
-            publicTopics = f.body(f.send("GET", "/api/v1/alerts/topics", null, null, false));
-            assertTrue(publicTopics.path("enabled").asBoolean(), "The master switch is independent of approval");
-            assertFalse(publicTopics.path("push_enabled").asBoolean(), "Unapproved Cloud delivery is still unavailable");
-            assertTrue(f.body(f.send("GET", "/api/v1/admin/alerts/topics", null, null, false)).path("enabled").asBoolean());
+            assertTrue(publicTopics.path("enabled").asBoolean());
+            assertFalse(publicTopics.path("push_enabled").asBoolean(), "Alert processing does not require browser delivery");
         }
     }
 
-    @Test void directDeliveryCanBeDisabledWithoutFreshProofButCannotBeReenabledWithoutIt() throws Exception
+    @Test void destinationsKeepSecretsPrivateAndCanRouteHiddenTopics() throws Exception
     {
-        try(Fixture f = new Fixture(mDirectory.resolve("direct-disable.sqlite")))
+        try(Fixture f = new Fixture(mDirectory.resolve("destination-security.sqlite")))
         {
-            var current = f.service.configuration();
-            var settings = new TopicAlertConfiguration.PushSettings(true, "direct", "https://vce.example:8443", "County alerts");
-            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(), settings, current.topics(), current.rules()),
-                current.revision());
             f.login();
-            long revision = f.service.configuration().revision();
-            var disable = Map.of("revision", revision, "enabled", false, "mode", "direct", "site_url", settings.siteUrl(),
-                "sender_label", settings.senderLabel());
-            var disabled = f.send("PUT", "/api/v1/admin/alerts/config", disable, null, true);
-            assertEquals(200, disabled.statusCode(), disabled.body());
-            assertEquals(new TopicAlertConfiguration.PushSettings(false, settings.mode(), settings.siteUrl(), settings.senderLabel()),
-                f.service.configuration().push(), "Disabling preserves the configured delivery details");
-            assertFalse(f.body(disabled).path("enabled").asBoolean());
-            assertEquals(revision + 1, f.body(disabled).path("revision").asLong());
-            assertEquals(409, f.send("PUT", "/api/v1/admin/alerts/config", disable, null, true).statusCode(),
-                "Disabled saves retain revision protection");
-
-            var reenable = f.send("PUT", "/api/v1/admin/alerts/config", Map.of("revision", f.service.configuration().revision(),
-                "enabled", true, "mode", "direct", "site_url", settings.siteUrl(), "sender_label", settings.senderLabel()), null, true);
-            assertEquals(422, reenable.statusCode());
-            assertEquals("public_test_required", f.body(reenable).at("/error/code").asText());
-            assertFalse(f.service.configuration().push().enabled());
-            assertEquals(revision + 1, f.service.configuration().revision());
+            var settings = f.body(f.send("GET", "/api/v1/admin/alerts/notifications", null, null, false));
+            var saved = f.send("PUT", "/api/v1/admin/alerts/notifications", Map.of("connectors_revision", settings.path("connectors_revision").asLong(),
+                "pushover", Map.of("enabled", true, "application_token", "a".repeat(30))), null, true);
+            assertEquals(200, saved.statusCode(), saved.body());
+            assertFalse(saved.body().contains("a".repeat(30)));
+            var target = Map.of("id", "duty", "name", "Duty officers", "enabled", true, "connector", "pushover", "user_key", "u".repeat(30),
+                "topic_ids", List.of("administrator-alerts"));
+            var destination = f.send("POST", "/api/v1/admin/alerts/destinations", Map.of("revision", f.service.configuration().revision(), "destination", target), null, true);
+            assertEquals(200, destination.statusCode(), destination.body());
+            assertFalse(destination.body().contains("u".repeat(30)));
+            assertTrue(f.body(destination).path("destinations").get(0).path("user_key_saved").asBoolean());
+            assertFalse(f.send("GET", "/api/v1/alerts/topics", null, null, false).body().contains("Duty officers"));
+            assertEquals(0, f.body(f.send("GET", "/api/v1/alerts/topics", null, null, false)).path("topics").size());
+            assertEquals(200, f.send("POST", "/api/v1/admin/alerts/destinations", Map.of("revision", f.service.configuration().revision(), "destination", Map.of("id", "duty", "name", "Renamed",
+                "enabled", true, "connector", "pushover", "topic_ids", List.of("administrator-alerts"))), null, true).statusCode());
+            assertEquals("u".repeat(30), ((NotificationDestination.Pushover)f.service.destination("duty").orElseThrow().target()).userKey());
+            assertEquals(200, f.send("DELETE", "/api/v1/admin/alerts/destinations/duty", Map.of("revision", f.service.configuration().revision()), null, true).statusCode());
+            assertTrue(f.service.destinations().isEmpty());
         }
     }
+
+
+
+
+
 
     @Test void anonymousDeviceMutationsRequireSameOriginAndUnforgeableManagementToken() throws Exception
     {
@@ -285,8 +252,8 @@ class TopicAlertsHttpControllerTest
             var current = f.service.configuration();
             var topic = new io.github.dsheirer.alerts.AlertTopic("fire", "Fire", "", true, true, false);
             f.service.saveTopic(topic, current.revision()); current = f.service.configuration();
-            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(),
-                new TopicAlertConfiguration.PushSettings(true, "direct", "https://vce.example", "VCE"), current.topics(), current.rules()), current.revision());
+            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(), true, "VCE", "https://vce.example", current.topics(), current.rules(), current.builtinActionButtonEnabled()), current.revision());
+            f.enableBrowser();
             String publicKey = WebPushCodec.generateKeys().publicKey();
             Map<String,Object> retiredPreferences = Map.of("paused", true, "quiet_enabled", true,
                 "quiet_start", "00:00", "quiet_end", "00:00", "time_zone", "retired-invalid-zone");
@@ -308,44 +275,15 @@ class TopicAlertsHttpControllerTest
                 0, "rule", false, "Dispatch", "Activity", "details"), f.service.configuration().revision());
             f.service.testRule("dispatch", f.service.configuration().revision());
             assertEquals(1, f.service.pendingDeliveries(10).size(), "Retired personal preferences cannot suppress delivery");
-            assertEquals(f.body(enrolled).path("device_id").asText(), f.service.pendingDeliveries(10).getFirst().deviceId());
-            assertEquals(403, f.send("GET", "/api/v1/alerts/subscriptions/me", null, PublicAccessVerifier.token(), false).statusCode());
+            assertEquals(f.body(enrolled).path("device_id").asText(), f.service.pendingDeliveries(10).getFirst().destinationId());
+            assertEquals(403, f.send("GET", "/api/v1/alerts/subscriptions/me", null, java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]), false).statusCode());
             assertEquals(422, f.send("PUT", "/api/v1/alerts/subscriptions/me", Map.of("topic_ids", java.util.List.of("administrator-alerts"), "prefs", Map.of()), token, true).statusCode());
             assertEquals(200, f.send("DELETE", "/api/v1/alerts/subscriptions/me", null, token, true).statusCode());
             assertEquals(403, f.send("GET", "/api/v1/alerts/subscriptions/me", null, token, false).statusCode());
         }
     }
 
-    @Test void checkerUnavailableAndUnapprovedRegistrationHaveDistinctActionableErrors() throws Exception
-    {
-        HttpServer gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        var requestedName = new java.util.concurrent.atomic.AtomicReference<String>();
-        gateway.createContext("/public-test", exchange -> { exchange.sendResponseHeaders(404, -1); exchange.close(); });
-        gateway.createContext("/senders", exchange -> {
-            requestedName.set(JSON.readTree(exchange.getRequestBody()).path("sender_name").asText());
-            exchange.sendResponseHeaders(403, -1); exchange.close();
-        }); gateway.start();
-        try(Fixture f = new Fixture(mDirectory.resolve("gateway-errors.sqlite"), URI.create("http://127.0.0.1:" + gateway.getAddress().getPort() + "/")))
-        {
-            f.login();
-            f.optionsUnavailable = true;
-            var sourceFailure = f.send("GET", "/api/v1/admin/alerts/topics", null, null, false);
-            assertEquals(503, sourceFailure.statusCode());
-            assertEquals("Notifications are temporarily unavailable. Try again later.", f.body(sourceFailure).at("/error/message").asText());
-            f.optionsUnavailable = false;
-            var unavailable = f.send("POST", "/api/v1/admin/alerts/public-test", Map.of("site_url", "https://vce.example"), null, true);
-            assertEquals(200, unavailable.statusCode());
-            assertEquals("unavailable", f.body(unavailable).at("/public_access/status").asText());
-            assertTrue(f.body(unavailable).at("/public_access/message").asText().contains("has not checked"));
-            assertEquals(422, f.send("POST", "/api/v1/admin/alerts/public-test", Map.of("site_url", "http://vce.example"), null, true).statusCode());
-            var rejected = f.send("POST", "/api/v1/admin/alerts/registration", Map.of("sender_label", "Test receiver"), null, true);
-            assertEquals(403, rejected.statusCode());
-            assertEquals("gateway_not_approved", f.body(rejected).at("/error/code").asText());
-            assertEquals("Test receiver", requestedName.get());
-            assertEquals("Test receiver", f.service.configuration().push().senderLabel());
-        }
-        finally { gateway.stop(0); }
-    }
+
 
     @Test void historyActionsUseCurrentAnonymousPolicyEvenForAnAdministratorSession() throws Exception
     {
@@ -381,43 +319,7 @@ class TopicAlertsHttpControllerTest
         }
     }
 
-    @Test void malformedCloudPairingResponseLogsItsOperationAndParserTypeWithoutSubscriptionSecrets() throws Exception
-    {
-        String secretEndpoint = "https://private.example/push?token=synthetic-endpoint-token";
-        var credential = new java.util.concurrent.atomic.AtomicReference<String>();
-        HttpServer gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        gateway.createContext("/senders", exchange -> {
-            credential.set(JSON.readTree(exchange.getRequestBody()).path("credential").asText());
-            byte[] body = JSON.writeValueAsBytes(Map.of("sender_id", "synthetic-sender", "status", "approved"));
-            exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close();
-        });
-        gateway.createContext("/enrollments", exchange -> {
-            byte[] body = ("invalid response " + secretEndpoint + " " + credential.get()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close();
-        });
-        gateway.start();
-        Logger logger = (Logger)LoggerFactory.getLogger(TopicAlertsHttpController.class);
-        ListAppender<ILoggingEvent> messages = new ListAppender<>(); messages.start(); logger.addAppender(messages);
-        try(Fixture f = new Fixture(mDirectory.resolve("pairing-failure-diagnostics.sqlite"),
-            URI.create("http://127.0.0.1:" + gateway.getAddress().getPort() + "/")))
-        {
-            f.service.saveTopic(new io.github.dsheirer.alerts.AlertTopic("fire", "Fire", "", true, true, false), f.service.configuration().revision());
-            var current = f.service.configuration();
-            f.service.updateConfiguration(new TopicAlertConfiguration(current.revision(),
-                new TopicAlertConfiguration.PushSettings(true, "proxy", "", "VCE"), current.topics(), current.rules()), current.revision());
-            f.push.register();
-            var failed = f.send("POST", "/api/v1/alerts/enrollments", Map.of("topic_ids", java.util.List.of("fire")), null, true);
-            assertEquals(503, failed.statusCode());
-            assertEquals("Notifications are temporarily unavailable. Try again later.", f.body(failed).at("/error/message").asText());
-            ILoggingEvent event = messages.list.getLast();
-            assertTrue(event.getFormattedMessage().contains("operation=PUBLIC_PAIRING"));
-            assertTrue(event.getFormattedMessage().contains("exception=IOException, cause=JsonParseException"));
-            assertFalse(event.getFormattedMessage().contains(secretEndpoint));
-            assertFalse(event.getFormattedMessage().contains(credential.get()));
-            assertNull(event.getThrowableProxy(), "No exception message or stack trace may be attached to the log event");
-        }
-        finally { logger.detachAppender(messages); messages.stop(); gateway.stop(0); }
-    }
+
 
     @Test void diagnosticsKeepDatabaseAndNetworkFailureTypesButNeverDynamicPathsOrMessages() throws Exception
     {
@@ -432,7 +334,7 @@ class TopicAlertsHttpControllerTest
             assertTrue(messages.list.getLast().getFormattedMessage().contains("operation=ADMIN_TOPICS, exception=RuntimeException, cause=SQLException, sql_state=HY000, sql_code=5"));
             var operation = TopicAlertsHttpController.failureOperation(false, "GET", "/enrollments/" + secret);
             TopicAlertsHttpController.logFailure(operation, new IOException(secret, new java.net.http.HttpTimeoutException(secret)));
-            assertTrue(messages.list.getLast().getFormattedMessage().contains("operation=PUBLIC_PAIRING_STATUS, exception=IOException, cause=HttpTimeoutException"));
+            assertTrue(messages.list.getLast().getFormattedMessage().contains("operation=PUBLIC_REQUEST, exception=IOException, cause=HttpTimeoutException"));
             TopicAlertsHttpController.logFailure(operation, new SQLException(secret, secret, 19));
             assertTrue(messages.list.getLast().getFormattedMessage().contains("sql_state=none, sql_code=19"));
             for(var event: messages.list)
@@ -460,7 +362,7 @@ class TopicAlertsHttpControllerTest
             assertEquals(200, saved.statusCode(), saved.body());
             assertTrue(f.body(saved).path("builtin_action_button_enabled").asBoolean());
             var pushSaved = f.send("PUT", "/api/v1/admin/alerts/config", Map.of("revision", f.service.configuration().revision(), "enabled", false,
-                "mode", "proxy", "sender_label", "VCE"), null, true);
+                "site_url", "", "sender_label", "VCE"), null, true);
             assertEquals(200, pushSaved.statusCode(), pushSaved.body());
             assertTrue(f.service.configuration().builtinActionButtonEnabled());
             assertTrue(new io.github.dsheirer.alerts.TopicAlertStore(f.database).configuration().builtinActionButtonEnabled());
@@ -469,7 +371,7 @@ class TopicAlertsHttpControllerTest
 
     private static final class Fixture implements AutoCloseable
     {
-        final TopicAlertService service; final PushDeliveryService push; final HttpServer server;
+        final TopicAlertService service; final NotificationDeliveryService push; final HttpServer server;
         final WebAccessService access; final Path database;
         final WebRequestExecutor requestExecutor = new WebRequestExecutor(32, () -> { });
         final HttpClient client = HttpClient.newHttpClient(); final WebRequestSecurity security;
@@ -477,8 +379,7 @@ class TopicAlertsHttpControllerTest
         boolean optionsUnavailable;
         RuntimeException optionsFailure;
         final URI origin; String cookie = "", csrf = "";
-        Fixture(Path database) throws Exception { this(database, null); }
-        Fixture(Path database, URI gateway) throws Exception
+        Fixture(Path database) throws Exception
         {
             this.database = database;
             SdrTrunkDatabaseStartup.createGlobalDatabase(database);
@@ -489,15 +390,7 @@ class TopicAlertsHttpControllerTest
             var authentication = new WebAuthenticationService(access);
             security = new WebRequestSecurity(access, authentication);
             service = new TopicAlertService(database);
-            if(gateway == null) push = new PushDeliveryService(database, service);
-            else
-            {
-                var clientConstructor = io.github.dsheirer.alerts.delivery.RadioResolvePushClient.class.getDeclaredConstructor(URI.class, HttpClient.class);
-                clientConstructor.setAccessible(true);
-                var deliveryConstructor = PushDeliveryService.class.getDeclaredConstructor(Path.class, TopicAlertService.class, io.github.dsheirer.alerts.delivery.RadioResolvePushClient.class);
-                deliveryConstructor.setAccessible(true);
-                push = deliveryConstructor.newInstance(database, service, clientConstructor.newInstance(gateway, HttpClient.newHttpClient()));
-            }
+            push = new NotificationDeliveryService(database, service);
             var controller = new TopicAlertsHttpController(service, push, () -> {
                 if(optionsFailure != null) throw optionsFailure;
                 if(optionsUnavailable) throw new IllegalStateException("Alert source choices are temporarily unavailable");
@@ -513,6 +406,10 @@ class TopicAlertsHttpControllerTest
             server.createContext(TopicAlertsHttpController.ADMIN_PATH, security.protectApi(WebCapability.ADMIN_SETTINGS, controller::handleAdmin));
             server.createContext(TopicAlertsHttpController.PUBLIC_PATH, controller::handlePublic);
             server.start(); origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        }
+        void enableBrowser() throws Exception
+        {
+            push.updateSettings(JSON.valueToTree(Map.of("connectors_revision", push.settings().get("connectors_revision"), "browser", Map.of("enabled", true))));
         }
         void login() throws Exception
         {

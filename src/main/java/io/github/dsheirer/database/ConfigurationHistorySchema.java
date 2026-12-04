@@ -27,7 +27,7 @@ public final class ConfigurationHistorySchema
     public static final String ROLE_KEY = "database_role";
     public static final String CONFIGURATION_ROLE = "configuration";
     public static final String HISTORY_ROLE = "activity";
-    public static final Set<String> CONFIGURATION_TABLES = Set.of("database_metadata", "alias_list", "alias",
+    private static final Set<String> FORMAT_63_CONFIGURATION_TABLES = Set.of("database_metadata", "alias_list", "alias",
         "alias_p25_subscriber_identity", "scan_list", "alias_scan_list_membership",
         "alias_list_unmatched_talkgroup_scan_list_membership", "alias_list_new_alias_scan_list_membership",
         "alias_broadcast_channel", "alias_list_unmatched_talkgroup_stream", "alias_list_new_alias_stream",
@@ -35,6 +35,14 @@ public final class ConfigurationHistorySchema
         "web_user", "web_user_tour_dismissal", "web_access_policy", "p25_subscriber_identity",
         "topic_alert_topic", "topic_alert_rule", "topic_alert_device", "topic_alert_membership",
         "topic_alert_enrollment", "topic_alert_enrollment_topic", "topic_alert_message", "topic_alert_delivery");
+    public static final Set<String> CONFIGURATION_TABLES;
+    static
+    {
+        Set<String> tables = new java.util.HashSet<>(FORMAT_63_CONFIGURATION_TABLES);
+        tables.removeAll(Set.of("topic_alert_device", "topic_alert_membership", "topic_alert_enrollment", "topic_alert_enrollment_topic"));
+        tables.addAll(Set.of("notification_destination", "notification_membership"));
+        CONFIGURATION_TABLES = Set.copyOf(tables);
+    }
 
     private ConfigurationHistorySchema()
     {
@@ -43,12 +51,17 @@ public final class ConfigurationHistorySchema
     /** A fresh tiny configuration store contains no receiver-activity descendants. */
     public static void createConfiguration(Connection connection) throws SQLException
     {
-        createFormat63Configuration(connection);
+        createConfigurationBase(connection, true);
         addAudioOrderPreference(connection, "main");
     }
 
     /** Frozen pre-77 configuration creator used by the adjacent configuration/history split. */
     public static void createFormat63Configuration(Connection connection) throws SQLException
+    {
+        createConfigurationBase(connection, false);
+    }
+
+    private static void createConfigurationBase(Connection connection, boolean current) throws SQLException
     {
         SdrTrunkDatabaseSchema.create(connection);
         addAliasActivityIdentity(connection);
@@ -68,7 +81,8 @@ public final class ConfigurationHistorySchema
                 )
                 """);
         }
-        TopicAlertSchema.create(connection);
+        if(current) TopicAlertSchema.create(connection);
+        else io.github.dsheirer.database.upgrade.Format78TopicAlertSchema.create(connection);
     }
 
     /** Adds only a bounded configuration field; no receiver-history table or index is visited. */
@@ -225,7 +239,7 @@ public final class ConfigurationHistorySchema
         {
             statement.execute("DROP VIEW IF EXISTS alias_talkgroup");
             statement.execute("DROP VIEW IF EXISTS alias_radio");
-            for(String table : CONFIGURATION_TABLES)
+            for(String table : FORMAT_63_CONFIGURATION_TABLES)
             {
                 if(!table.equals("database_metadata") && !table.equals("p25_subscriber_identity"))
                 {
@@ -275,12 +289,12 @@ public final class ConfigurationHistorySchema
     {
         try(Statement statement = target.createStatement())
         {
-            for(String table: CONFIGURATION_TABLES)
+            for(String table: FORMAT_63_CONFIGURATION_TABLES)
             {
                 statement.executeUpdate("DELETE FROM " + table);
             }
         }
-        for(String table : CONFIGURATION_TABLES)
+        for(String table : FORMAT_63_CONFIGURATION_TABLES)
         {
             List<String> columns = new ArrayList<>();
             try(Statement query = target.createStatement();
@@ -326,7 +340,7 @@ public final class ConfigurationHistorySchema
         {
             while(rows.next())
             {
-                if(CONFIGURATION_TABLES.contains(rows.getString(1)))
+                if(FORMAT_63_CONFIGURATION_TABLES.contains(rows.getString(1)))
                 {
                     insert.setString(1, rows.getString(1));
                     insert.setLong(2, rows.getLong(2));

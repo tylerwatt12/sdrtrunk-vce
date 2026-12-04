@@ -60,15 +60,17 @@ class Format47To48DatabaseMigrationTest
             assertEquals("ok", scalar(connection, "PRAGMA quick_check"));
             assertNull(scalar(connection, "PRAGMA foreign_key_check"));
             assertTrue(CurrentFormatTestDatabase.migrateToVersion(connection, 62).steps().isEmpty());
+            assertEquals("fixture-phone", scalar(connection, "SELECT id FROM topic_alert_device WHERE manage_token_hash='" + "a".repeat(64) + "'"));
+            assertEquals("fixture-alert", scalar(connection, "SELECT topic_id FROM topic_alert_membership WHERE device_id='fixture-phone'"));
+            assertEquals("1", scalar(connection, "SELECT subscription_expired FROM topic_alert_device WHERE id='expired-phone'"));
+            assertEquals("fixture-alert", scalar(connection, "SELECT topic_id FROM topic_alert_enrollment_topic WHERE enrollment_id='fixture-pair'"));
         }
         CurrentFormatTestDatabase.validateCurrentPair(path);
         var store = new TopicAlertStore(path);
-        assertEquals("fixture-phone", store.findDeviceByTokenHash("a".repeat(64)).orElseThrow().id());
-        assertEquals(List.of("fixture-alert"), store.device("fixture-phone").orElseThrow().topicIds(), "Formerly paused phone receives normally");
-        assertTrue(store.device("expired-phone").orElseThrow().subscriptionExpired());
+        assertTrue(store.destination("fixture-phone").isEmpty(), "The later connector migration intentionally retires hosted subscriptions");
         var saved = store.configuration().rules().getFirst();
         assertEquals("", saved.protocolFamily()); assertEquals("America/New_York", saved.schedule().timeZone());
-        assertEquals(List.of("fixture-alert"), store.enrollment("fixture-pair").orElseThrow().topicIds());
+
     }
     private static String scalar(Connection connection, String query) throws Exception
     {

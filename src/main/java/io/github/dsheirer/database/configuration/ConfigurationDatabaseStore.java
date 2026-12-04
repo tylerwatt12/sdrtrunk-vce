@@ -124,8 +124,8 @@ public class ConfigurationDatabaseStore
     ChannelAndBroadcastConfiguration loadRestoredLegacyConfiguration(Connection connection, int version)
         throws SQLException, IOException
     {
-        if(version < 45 || version > 77)
-            throw new SQLException("Restored legacy configuration requires a supported format from 45 through 77");
+        if(version < 45 || version > 78)
+            throw new SQLException("Restored legacy configuration requires a supported format from 45 through 78");
         var admitted = io.github.dsheirer.database.upgrade.DatabaseFormatCatalog.inspect(connection);
         if(admitted.version() != version || (version >= 63) !=
             io.github.dsheirer.database.ConfigurationHistoryDatabase.isPairedConfiguration(connection))

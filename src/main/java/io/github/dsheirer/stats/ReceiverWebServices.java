@@ -6,7 +6,7 @@ import io.github.dsheirer.alias.AliasAdministrationService;
 import io.github.dsheirer.audio.broadcast.AudioStreamingManager;
 import io.github.dsheirer.audio.broadcast.StreamingAdministrationService;
 import io.github.dsheirer.alerts.TopicAlertService;
-import io.github.dsheirer.alerts.delivery.PushDeliveryService;
+import io.github.dsheirer.alerts.delivery.NotificationDeliveryService;
 import io.github.dsheirer.audio.call.AudioCallCoordinator;
 import io.github.dsheirer.audio.call.CompletedAudioCall;
 import io.github.dsheirer.audio.tone.P25PagingToneService;
@@ -88,7 +88,7 @@ public final class ReceiverWebServices implements AutoCloseable
     final SpectrumSearchService mSpectrumSearchService;
     final ReceiverHealthService mReceiverHealthService;
     final TopicAlertService mTopicAlertService;
-    final PushDeliveryService mPushDeliveryService;
+    final NotificationDeliveryService mNotificationDeliveryService;
     final Listener<DecodeEventViewService.EventView> mTopicAlertEventListener;
     boolean mTopicAlertObservationActive;
     AutoCloseable mRecordingReadySubscription;
@@ -257,13 +257,13 @@ public final class ReceiverWebServices implements AutoCloseable
             mReceiverHealthService.setReceiverReferences(mTunerAdministrationService::displayReceiverReferences);
             constructed.add(mReceiverHealthService);
             TopicAlertService topicAlerts = null;
-            PushDeliveryService pushDelivery = null;
+            NotificationDeliveryService notificationDelivery = null;
             {
                 try
                 {
                     topicAlerts = new TopicAlertService(mWebAccessDatabasePath);
                     constructed.add(topicAlerts);
-                    pushDelivery = new PushDeliveryService(mWebAccessDatabasePath, topicAlerts);
+                    notificationDelivery = new NotificationDeliveryService(mWebAccessDatabasePath, topicAlerts);
                 }
                 catch(Exception exception)
                 {
@@ -278,8 +278,8 @@ public final class ReceiverWebServices implements AutoCloseable
                 }
             }
             mTopicAlertService = topicAlerts;
-            mPushDeliveryService = pushDelivery;
-            if(mPushDeliveryService != null) constructed.add(mPushDeliveryService);
+            mNotificationDeliveryService = notificationDelivery;
+            if(mNotificationDeliveryService != null) constructed.add(mNotificationDeliveryService);
             mTopicAlertEventListener = topicAlerts != null ? topicAlerts::receiveEventView : event -> { };
             if(topicAlerts != null)
             {
@@ -320,9 +320,9 @@ public final class ReceiverWebServices implements AutoCloseable
             if(mTopicAlertService != null)
             {
                 reconcileTopicAlertObservation();
-                mPushDeliveryService.start();
+                mNotificationDeliveryService.start();
                 mFeatureMaintenance.scheduleWithFixedDelay(() -> {
-                    if(!mClosed && mTopicAlertService.configuration().push().enabled())
+                    if(!mClosed && mTopicAlertService.configuration().enabled())
                         mTopicAlertService.observeHealth(mReceiverHealthService.snapshot());
                 }, 5, 5, TimeUnit.SECONDS);
             }
@@ -427,7 +427,7 @@ public final class ReceiverWebServices implements AutoCloseable
     synchronized void reconcileTopicAlertObservation()
     {
         if(mTopicAlertService == null) return;
-        boolean needed = !mClosed && mTopicAlertService.configuration().push().enabled();
+        boolean needed = !mClosed && mTopicAlertService.configuration().enabled();
         if(needed == mTopicAlertObservationActive) return;
         if(needed) mDecodeEventViewService.addListener(mTopicAlertEventListener);
         else mDecodeEventViewService.removeListener(mTopicAlertEventListener);
@@ -449,7 +449,7 @@ public final class ReceiverWebServices implements AutoCloseable
         java.util.ArrayList<AutoCloseable> owned = new java.util.ArrayList<>(List.of(
             this::closeRecordingReadySubscription, mManagedRecordingMaintenance, mSupportBundleService,
             mTunerAllocationFrequencySeedService, mApplicationLogService));
-        if(mPushDeliveryService != null) owned.add(mPushDeliveryService);
+        if(mNotificationDeliveryService != null) owned.add(mNotificationDeliveryService);
         if(mTopicAlertService != null)
         {
             owned.add(() -> {

@@ -123,7 +123,7 @@ public final class TopicAlertService implements AutoCloseable
     public List<AlertRule> rules() { return mConfiguration.rules(); }
     public Map<String,Object> snapshot()
     {
-        return Map.of("revision", mConfiguration.revision(), "push", mConfiguration.push(), "topics", topics(), "rules", rules(),
+        return Map.of("revision", mConfiguration.revision(), "enabled", mConfiguration.enabled(), "sender_label", mConfiguration.senderLabel(), "site_url", mConfiguration.browserSiteUrl(), "topics", topics(), "rules", rules(),
             "builtin_action_button_enabled", mConfiguration.builtinActionButtonEnabled(),
             "observer_queue_depth", mIngress.size(), "dropped_observations", mDropped.get(), "processing_failures", mFailures.get());
     }
@@ -142,7 +142,7 @@ public final class TopicAlertService implements AutoCloseable
         if(builtinActionButtonEnabled != null && (!topic.builtIn() || !AlertTopic.ADMINISTRATOR_TOPIC_ID.equals(topic.id())))
             throw new IllegalArgumentException("The built-in action setting belongs to Administrator alerts");
         List<AlertTopic> next = new ArrayList<>(topics()); next.removeIf(t -> t.id().equals(topic.id())); next.add(topic);
-        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.push(), next, rules(),
+        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.enabled(), mConfiguration.senderLabel(), mConfiguration.browserSiteUrl(), next, rules(),
             builtinActionButtonEnabled != null ? builtinActionButtonEnabled : mConfiguration.builtinActionButtonEnabled()), expectedRevision);
     }
     public synchronized TopicAlertConfiguration deleteTopic(String id, long expectedRevision) throws IOException, SQLException
@@ -150,16 +150,16 @@ public final class TopicAlertService implements AutoCloseable
         if(AlertTopic.ADMINISTRATOR_TOPIC_ID.equals(id)) throw new IllegalArgumentException("The built-in topic cannot be deleted");
         if(rules().stream().anyMatch(r -> r.topicId().equals(id))) throw new IllegalArgumentException("Remove or move connected rules first");
         List<AlertTopic> next = topics().stream().filter(t -> !t.id().equals(id)).toList();
-        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.push(), next, rules(), mConfiguration.builtinActionButtonEnabled()), expectedRevision);
+        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.enabled(), mConfiguration.senderLabel(), mConfiguration.browserSiteUrl(), next, rules(), mConfiguration.builtinActionButtonEnabled()), expectedRevision);
     }
     public synchronized TopicAlertConfiguration saveRule(AlertRule rule, long expectedRevision) throws IOException, SQLException
     {
         List<AlertRule> next = new ArrayList<>(rules()); next.removeIf(r -> r.id().equals(rule.id())); next.add(rule);
-        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.push(), topics(), next, mConfiguration.builtinActionButtonEnabled()), expectedRevision);
+        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.enabled(), mConfiguration.senderLabel(), mConfiguration.browserSiteUrl(), topics(), next, mConfiguration.builtinActionButtonEnabled()), expectedRevision);
     }
     public synchronized TopicAlertConfiguration deleteRule(String id, long expectedRevision) throws IOException, SQLException
     {
-        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.push(), topics(), rules().stream().filter(r -> !r.id().equals(id)).toList(), mConfiguration.builtinActionButtonEnabled()), expectedRevision);
+        return updateConfiguration(new TopicAlertConfiguration(mConfiguration.revision(), mConfiguration.enabled(), mConfiguration.senderLabel(), mConfiguration.browserSiteUrl(), topics(), rules().stream().filter(r -> !r.id().equals(id)).toList(), mConfiguration.builtinActionButtonEnabled()), expectedRevision);
     }
 
     /** Explicit administrator test: normal durable fanout without changing rule matching or repeat state. */
@@ -170,12 +170,12 @@ public final class TopicAlertService implements AutoCloseable
             throw new ConcurrentModificationException("Alert settings changed. Refresh and try again.");
         AlertRule rule = config.rules().stream().filter(candidate -> candidate.id().equals(id)).findFirst()
             .orElseThrow(() -> new IllegalArgumentException("This alert no longer exists. Refresh and try again."));
-        if(!config.push().enabled())
-            throw new IllegalArgumentException("Enable push notifications before testing an alert.");
+        if(!config.enabled())
+            throw new IllegalArgumentException("Enable alerts before testing an alert.");
         AlertTopic topic = config.topics().stream().filter(candidate -> candidate.id().equals(rule.topicId())).findFirst()
             .orElseThrow(() -> new IllegalArgumentException("This alert topic no longer exists. Refresh and try again."));
-        if(!topic.visible() || !topic.enabled())
-            throw new IllegalArgumentException("Make this topic available to listeners and enable it before testing an alert.");
+        if(!topic.enabled())
+            throw new IllegalArgumentException("Enable this topic before testing an alert.");
         if(mClosed.get()) throw new IllegalArgumentException("Alert notifications are unavailable. Try again after the receiver restarts.");
         long now = mClock.getAsLong();
         Map<String,List<String>> facts = new LinkedHashMap<>();
@@ -192,8 +192,8 @@ public final class TopicAlertService implements AutoCloseable
         AlertEvent event = new AlertEvent("test:" + UUID.randomUUID(), now, rule.trigger(), facts,
             new AlertAction.Context(channel, system, null, null, null));
         if(!publish(config, topic, rule.id(), rule.name(), event,
-            "TEST: " + expand(rule.titleTemplate(), event, config.push().senderLabel(), now),
-            "TEST: " + expand(rule.bodyTemplate(), event, config.push().senderLabel(), now),
+            "TEST: " + expand(rule.titleTemplate(), event, config.senderLabel(), now),
+            "TEST: " + expand(rule.bodyTemplate(), event, config.senderLabel(), now),
             rule.clickAction(), rule.actionButtonEnabled(), now))
             throw new IllegalArgumentException("The notification queue is full. Wait for pending alerts to finish and try again.");
     }
@@ -215,23 +215,27 @@ public final class TopicAlertService implements AutoCloseable
         }
     }
 
-    public List<AlertDevice> devices() throws SQLException { return mStore.devices(); }
-    public Optional<AlertDevice> device(String id) throws SQLException { return mStore.device(id); }
-    public Optional<AlertDevice> findDeviceByTokenHash(String hash) throws SQLException { return mStore.findDeviceByTokenHash(hash); }
-    public Optional<AlertDevice> byRemoteDeviceId(String id) throws SQLException { return mStore.byRemoteDeviceId(id); }
-    public void saveDevice(AlertDevice device) throws SQLException { mStore.saveDevice(device); }
-    public void markDeviceExpired(String id, boolean expired) throws SQLException { mStore.markDeviceExpired(id, expired); }
-    public boolean markDeviceSubscriptionExpired(String id, String endpoint, String p256dh, String auth) throws SQLException
+    private volatile Predicate<String> mConnectorEnabled = connector -> true;
+    public void setConnectorEnabled(Predicate<String> enabled) { mConnectorEnabled = java.util.Objects.requireNonNull(enabled); }
+    public List<NotificationDestination> destinations() throws SQLException { return mStore.destinations(); }
+    public Optional<NotificationDestination> destination(String id) throws SQLException { return mStore.destination(id); }
+    public Optional<NotificationDestination> findBrowserByTokenHash(String hash) throws SQLException { return mStore.findBrowserByTokenHash(hash); }
+    public void saveDestination(NotificationDestination destination) throws SQLException { mStore.saveDestination(destination); }
+    public void deleteDestination(String id) throws SQLException { mStore.deleteDestination(id); }
+    public synchronized TopicAlertConfiguration adminSaveDestination(NotificationDestination destination, long expectedRevision) throws SQLException
     {
-        return mStore.markDeviceSubscriptionExpired(id, endpoint, p256dh, auth);
+        try { mConfiguration = mStore.saveDestination(destination, expectedRevision); return mConfiguration; }
+        catch(TopicAlertStore.RevisionConflictException conflict) { throw new ConcurrentModificationException(conflict.getMessage()); }
     }
-    public void unsubscribe(String id) throws SQLException { mStore.unsubscribe(id); }
-    public void saveEnrollment(AlertEnrollment enrollment) throws SQLException { mStore.saveEnrollment(enrollment); }
-    public Optional<AlertEnrollment> enrollment(String id) throws SQLException { return mStore.enrollment(id); }
-    public Optional<AlertEnrollment> findEnrollmentByTokenHash(String hash) throws SQLException { return mStore.findEnrollmentByTokenHash(hash); }
-    public Optional<AlertEnrollment> byRemoteEnrollmentId(String id) throws SQLException { return mStore.byRemoteEnrollmentId(id); }
-    public List<AlertEnrollment> pendingEnrollments(int limit) throws SQLException { return mStore.pendingEnrollments(limit); }
-    public void completeEnrollment(AlertEnrollment enrollment, AlertDevice device) throws SQLException { mStore.completeEnrollment(enrollment, device); }
+    public synchronized TopicAlertConfiguration adminDeleteDestination(String id, long expectedRevision) throws SQLException
+    {
+        try { mConfiguration = mStore.deleteDestination(id, expectedRevision); return mConfiguration; }
+        catch(TopicAlertStore.RevisionConflictException conflict) { throw new ConcurrentModificationException(conflict.getMessage()); }
+    }
+    public boolean markBrowserSubscriptionExpired(String id, String endpoint, String p256dh, String auth) throws SQLException
+    {
+        return mStore.markBrowserSubscriptionExpired(id, endpoint, p256dh, auth);
+    }
     public Map<String,Object> history(List<String> topicIds, int limit, int offset) throws SQLException { return mStore.history(topicIds, limit, offset); }
     public Optional<Map<String,Object>> historyItem(String id) throws SQLException { return mStore.historyItem(id); }
     public Optional<String> sourceCallUuid(String id) throws SQLException { return mStore.sourceCallUuid(id); }
@@ -239,22 +243,16 @@ public final class TopicAlertService implements AutoCloseable
     {
         return mStore.historyBySourceCallReferences(sources);
     }
+    public Map<String,Map<String,Object>> lastDeliveryStatuses() throws SQLException { return mStore.lastDeliveryStatuses(); }
     public Optional<AlertDelivery> delivery(long id) throws SQLException { return mStore.delivery(id); }
     public List<AlertDelivery> deliveriesForAlert(String alertId) throws SQLException { return mStore.deliveriesForAlert(alertId); }
-    public Optional<AlertDelivery> deliveryForRemote(String alertId, String remoteDeviceId) throws SQLException { return mStore.deliveryForRemote(alertId, remoteDeviceId); }
-    public void queueRelayAlert(String alertId, String remoteAlertId) throws SQLException { mStore.queueRelayAlert(alertId, remoteAlertId); }
-    public List<AlertDelivery> queuedRelayAlerts(int limit) throws SQLException { return mStore.queuedRelayAlerts(limit); }
-    public void retryRelayAlert(String alertId, String error, long retryAtMs) throws SQLException { mStore.retryRelayAlert(alertId, error, retryAtMs); }
     public List<AlertDelivery> pendingDeliveries(int limit) throws SQLException
     {
-        if(!mConfiguration.push().enabled()) return List.of();
-        long now = mClock.getAsLong(); List<AlertDelivery> result = new ArrayList<>();
-        for(AlertDelivery delivery: mStore.pendingDeliveries(limit, now))
-        {
-            Optional<AlertDevice> device = mStore.device(delivery.deviceId());
-            if(device.isPresent() && !device.get().subscriptionExpired() && delivery.method().equals(mConfiguration.push().mode())) result.add(delivery);
-        }
-        return List.copyOf(result);
+        return mConfiguration.enabled() ? mStore.pendingDeliveries(null, limit, mClock.getAsLong()) : List.of();
+    }
+    public List<AlertDelivery> pendingDeliveries(String connector, int limit) throws SQLException
+    {
+        return mConfiguration.enabled() ? mStore.pendingDeliveries(connector, limit, mClock.getAsLong()) : List.of();
     }
     public void completeDelivery(long id, String state, String remoteId, String error, long retryAtMs) throws SQLException { mStore.completeDelivery(id, state, remoteId, error, retryAtMs); }
 
@@ -265,7 +263,7 @@ public final class TopicAlertService implements AutoCloseable
     }
     private boolean offer(Object event, Object origin)
     {
-        if(event == null || mClosed.get() || !mConfiguration.push().enabled()) return false;
+        if(event == null || mClosed.get() || !mConfiguration.enabled()) return false;
         if(mIngress.offer(event, origin)) return true;
         mDropped.incrementAndGet(); return false;
     }
@@ -279,7 +277,7 @@ public final class TopicAlertService implements AutoCloseable
     /** Completed logical calls match independently of Activity, recording policy, encryption, or available PCM. */
     public void receiveCompletedCall(CompletedAudioCall call)
     {
-        if(call == null || mClosed.get() || !mConfiguration.push().enabled()) return;
+        if(call == null || mClosed.get() || !mConfiguration.enabled()) return;
         // The observer queue retains compact final facts, never the completed recording's PCM buffers.
         offer(new CompletedAudioCall(call.logicalCallId(), call.snapshot(), List.of(), call.resolvedPolicy(),
             call.callLegSummaries(), call.nativeAudioSnapshot(), null), OBSERVATION);
@@ -304,7 +302,7 @@ public final class TopicAlertService implements AutoCloseable
     /** Called on the existing DecodeEventViewService observer worker, after its lifecycle/source validation. */
     public void receiveEventView(DecodeEventViewService.EventView view)
     {
-        if(view == null || mClosed.get() || !mConfiguration.push().enabled() || !mEventValidator.test(view)) return;
+        if(view == null || mClosed.get() || !mConfiguration.enabled() || !mEventValidator.test(view)) return;
         DecodeEventType type;
         try { type = DecodeEventType.valueOf(view.eventType()); } catch(IllegalArgumentException exception) { return; }
         // Only the main voice-call observation waits for completion. Independent DCS signaling remains live.
@@ -391,7 +389,7 @@ public final class TopicAlertService implements AutoCloseable
     /** Low-rate health snapshots are already projected away from receiver callbacks. Only lifecycle changes alert. */
     public synchronized void observeHealth(Map<String,Object> snapshot)
     {
-        if(snapshot == null || mClosed.get() || !mConfiguration.push().enabled()) return;
+        if(snapshot == null || mClosed.get() || !mConfiguration.enabled()) return;
         Set<String> present = new HashSet<>();
         for(Object raw: list(snapshot.get("active")))
         {
@@ -458,7 +456,7 @@ public final class TopicAlertService implements AutoCloseable
                 references.forEach(reference -> mReadyRecordings.put(reference, true));
                 mStore.releaseRecordingReady(references, mClock.getAsLong());
             }
-            else if(config.push().enabled() && (!(next.second() instanceof DecodeEventViewService.EventView source) || mEventValidator.test(source)))
+            else if(config.enabled() && (!(next.second() instanceof DecodeEventViewService.EventView source) || mEventValidator.test(source)))
             {
                 if(next.first() instanceof CompletedToneSequence sequence)
                 {
@@ -511,7 +509,7 @@ public final class TopicAlertService implements AutoCloseable
     {
         if("health".equals(event.trigger()) && !"active".equals(event.first("state")))
         {
-            AlertTopic builtin = config.topics().stream().filter(t -> t.builtIn() && t.visible() && t.enabled()).findFirst().orElse(null);
+            AlertTopic builtin = config.topics().stream().filter(t -> t.builtIn() && t.enabled()).findFirst().orElse(null);
             if(builtin != null && firstEvent("builtin:" + event.id(), now))
                 publish(config, builtin, "builtin-health", "Administrator alerts", event, event.first("issue_name"), event.first("scope") + " · " + event.first("severity") + " · " + event.first("state"), "details", config.builtinActionButtonEnabled(), now);
         }
@@ -519,7 +517,7 @@ public final class TopicAlertService implements AutoCloseable
         {
             boolean decodedEvent = !Set.of("health", "tone", "dcs").contains(event.trigger());
             if(!rule.enabled() || !(rule.trigger().equals(event.trigger()) || "event".equals(rule.trigger()) && decodedEvent) || !scopeMatches(rule, event) || !scheduleMatches(rule.schedule(), now)) continue;
-            AlertTopic topic = config.topics().stream().filter(t -> t.id().equals(rule.topicId()) && t.visible() && t.enabled()).findFirst().orElse(null);
+            AlertTopic topic = config.topics().stream().filter(t -> t.id().equals(rule.topicId()) && t.enabled()).findFirst().orElse(null);
             boolean recovered = "recovered".equals(event.first("state"));
             String incidentKey = rule.id() + ':' + event.first("incident_id");
             if(topic == null || (recovered ? !rule.notifyRecovery() || !mNotifiedHealthIncidents.containsKey(incidentKey) : match(rule.conditions(), event) != Match.YES)) continue;
@@ -531,7 +529,7 @@ public final class TopicAlertService implements AutoCloseable
             if(!firstEvent(rule.id() + ':' + event.id() + ':' + (recovered ? "recovery" : "match"), now)) continue;
             long previous = state.lastNotification;
             if(!recovered && previous > 0 && now - previous < rule.cooldownMinutes() * 60_000L) continue;
-            if(publish(config, topic, rule.id(), rule.name(), event, expand(rule.titleTemplate(), event, config.push().senderLabel(), now), expand(rule.bodyTemplate(), event, config.push().senderLabel(), now), rule.clickAction(), rule.actionButtonEnabled(), now))
+            if(publish(config, topic, rule.id(), rule.name(), event, expand(rule.titleTemplate(), event, config.senderLabel(), now), expand(rule.bodyTemplate(), event, config.senderLabel(), now), rule.clickAction(), rule.actionButtonEnabled(), now))
             {
                 state.lastNotification = now;
                 if("health".equals(event.trigger()))
@@ -544,7 +542,10 @@ public final class TopicAlertService implements AutoCloseable
     }
     private boolean publish(TopicAlertConfiguration config, AlertTopic topic, String ruleId, String alertName, AlertEvent event, String title, String body, String click, boolean actionButtonEnabled, long now) throws SQLException
     {
-        List<AlertDevice> destinations = mStore.devicesForTopic(topic.id(), config.push().mode());
+        List<NotificationDestination> destinations = mStore.destinationsForTopic(topic.id()).stream()
+            .filter(destination -> mConnectorEnabled.test(destination.connector()))
+            .filter(destination -> !(destination.target() instanceof NotificationDestination.Browser browser) || topic.visible() && !browser.subscriptionExpired())
+            .toList();
         boolean saved = mStore.publish(topic, ruleId, alertName, event, bounded(title, 128), bounded(body, 2048), click,
             AlertAction.automatic(event.trigger(), event.actionContext(), actionButtonEnabled), destinations, now,
             ("call".equals(event.trigger()) || "tone".equals(event.trigger())) && event.sourceCallUuid() != null &&

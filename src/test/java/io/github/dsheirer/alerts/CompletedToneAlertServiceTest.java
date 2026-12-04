@@ -202,9 +202,9 @@ class CompletedToneAlertServiceTest
             new AlertRule.Condition("all",List.of(new AlertRule.Condition("",null,"tone","is","HZ_437_50"),
                 new AlertRule.Condition("",null,"tone","is","HZ_593_75"),new AlertRule.Condition("",null,"talkgroup","is","200")),"","",""),
             null,schedule,cooldown,"rule",false,"Tone","{talkgroup}","details");
-        service.updateConfiguration(new TopicAlertConfiguration(1,new TopicAlertConfiguration.PushSettings(true,"proxy","","VCE"),
-            List.of(AlertTopic.administratorAlerts(),new AlertTopic("fire","Fire","",true,true,false)),List.of(rule)),1);
-        service.saveDevice(new AlertDevice("phone","Phone","proxy","remote-phone","","","","a".repeat(64),List.of("fire"),false));
+        service.updateConfiguration(new TopicAlertConfiguration(1,true, "VCE", "",
+            List.of(AlertTopic.administratorAlerts(),new AlertTopic("fire","Fire","",true,true,false)),List.of(rule),false),1);
+        service.saveDestination(new NotificationDestination("phone","Email",true,new NotificationDestination.Email("team@example.test"),List.of("fire")));
         return service;
     }
     static CompletedToneSequence sequence(long sequence,DecoderType decoder,CompletedToneSequence.Source source)

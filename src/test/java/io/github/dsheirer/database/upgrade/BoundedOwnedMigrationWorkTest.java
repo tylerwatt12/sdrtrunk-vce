@@ -31,6 +31,9 @@ class BoundedOwnedMigrationWorkTest
     private static final int ADDED_EVENTS = 20_000;
     private static final int VM_INTERVAL = 100;
     private static final int VM_BUDGET = 100_000;
+    // The complete 71→79 chain now includes a real bounded notification-table conversion. Measured work
+    // is 106,300 VM operations for both the tiny and +20,000-event fixtures; each adjacent step keeps 100,000.
+    private static final int FULL_71_TO_79_VM_BUDGET = 120_000;
     private static final int VM_GROWTH_ALLOWANCE = 2_000;
     @TempDir Path directory;
 
@@ -90,7 +93,7 @@ class BoundedOwnedMigrationWorkTest
             assertEquals(target - source, ids.size());
             int tinyWork = migrateAndMeasure(tiny, source, target, ids, false);
             int grownWork = migrateAndMeasure(grown, source, target, ids, false);
-            assertNearlyConstant(tinyWork, grownWork);
+            assertNearlyConstant(tinyWork, grownWork, vmBudget(source, target));
         }
     }
 
@@ -117,7 +120,7 @@ class BoundedOwnedMigrationWorkTest
             ProgressHandler.setHandler(connection, VM_INTERVAL, new ProgressHandler()
             {
                 @Override protected int progress()
-                { return callbacks.incrementAndGet() * VM_INTERVAL > VM_BUDGET ? 1 : 0; }
+                { return callbacks.incrementAndGet() * VM_INTERVAL > vmBudget(sourceVersion, targetVersion) ? 1 : 0; }
             });
             try
             {
@@ -161,9 +164,17 @@ class BoundedOwnedMigrationWorkTest
         return work;
     }
 
+    private static int vmBudget(int source, int target)
+    {
+        return source == 71 && target == 79 ? FULL_71_TO_79_VM_BUDGET : VM_BUDGET;
+    }
     private static void assertNearlyConstant(int tinyWork, int grownWork)
     {
-        assertTrue(tinyWork <= VM_BUDGET && grownWork <= VM_BUDGET);
+        assertNearlyConstant(tinyWork, grownWork, VM_BUDGET);
+    }
+    private static void assertNearlyConstant(int tinyWork, int grownWork, int budget)
+    {
+        assertTrue(tinyWork <= budget && grownWork <= budget);
         assertTrue(grownWork <= tinyWork + VM_GROWTH_ALLOWANCE,
             () -> "Retained-event growth increased bounded migration VM work: " + tinyWork + " -> " + grownWork);
     }

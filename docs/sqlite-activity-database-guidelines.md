@@ -724,73 +724,57 @@ The unique `(process_started_at_ms, occurrence_id)` index supports lifecycle ups
 newest-first reads and pruning without another index. Representative-volume tests require `EXPLAIN QUERY PLAN` for
 `ORDER BY id DESC LIMIT 200` to use the primary-key order without a temporary B-tree.
 
-### Topic notification history and delivery
+### Topic notification history and delivery (application format 79)
 
-Format 47 adds eight explicit tables for topic/rule configuration, anonymous devices and memberships, temporary
-pairing sessions and their chosen topics, alert messages, and delivery lifecycle. Existing decoded activity rows do
-not identify subscriptions, notification text, guest management ownership, or provider acceptance. These fields
-therefore cannot be reconstructed from retained Activity or packed into unrelated administrator settings.
+The notification service owns six bounded tables: topics, rules, destinations, topic memberships, alert messages,
+and delivery attempts. It is independent of optional Activity collection and recording policy. Receiver callbacks
+only offer detached observations to a 1,024-entry non-blocking queue. The alert worker alone matches rules and writes
+SQLite. Slow network delivery never runs on a receiver callback or on that matching worker.
 
-Receiving callbacks offer bounded references to the existing event observer. That observer detaches typed identity,
-Alias IDs and decoded AMBE/DCS metadata; a separate bounded alert worker matches rules and writes storage.
-The alert queue holds 1,024 observations and drops excess work. No alert database or network work runs on decoder
-callbacks. Rules are capped at 512, topics at 256, devices at 1,000, and expiring enrollment sessions at 512.
-There is one message per emitted logical notification and one delivery per recipient, rather than repeated message
-text in each delivery. Rule name, title, body, topic name and relay recipient IDs are immutable send snapshots.
+`notification_destination` stores one stable ID, display name, enabled state, connector name and bounded typed
+configuration. Browser destinations contain only their own Web Push endpoint, subscription keys, management-token
+hash and expiry state. Email destinations contain one address; Pushover destinations contain one user or group key.
+A recipient is never represented by repurposing a browser endpoint or a hosted-service identifier. There are at
+most 1,000 destinations, 256 topics and 512 rules. Administrator-owned destinations may route to hidden topics;
+browser self-subscriptions and public alert history require topic visibility. Topic enablement controls matching,
+and the master alert switch is independent of each connector's delivery switch.
 
-With R emitted alerts and D selected recipients per alert per hour, writes add R messages and R × D deliveries.
-An idle installation writes no message or delivery rows. The outbox accepts at most 2,000 pending/retry/queued destinations,
-expires unsent work after one hour, and retains the latest 2,000 messages and 20,000 terminal delivery rows.
-Pending/retry/queued rows temporarily protect their messages and complete recipient sets from pruning, so an unknown
-relay POST outcome cannot change an idempotent retry body. This adds at most 2,000 protected older messages and
-their in-flight recipient rows; aggregate protected recipient snapshots are also capped at 20,000 before a new alert
-is admitted. Expiry releases that protection. Push subscription expiry preserves the guest management token and
-topic choices behind an explicit device flag, expires unsent work, and excludes that destination until
-fresh subscription material reactivates it. Device deletion cancels work while retaining
-its relay recipient snapshot. Enrollment expiry deletes temporary ownership rows and membership children.
+The destination ID is the primary lookup key. The partial unique browser-token expression index supports exact
+self-service ownership without exposing token hashes or recipient configuration through public responses.
+`notification_membership(destination_id,topic_id)` owns each route once. Its reverse
+`(topic_id,destination_id)` index supplies fanout for one matched topic without reading other topics or Activity.
+Browser renewal preserves its destination and topic choices. An exact comparison of old subscription material
+prevents a late expiry response from disabling a renewed browser. Editing a named recipient cancels its existing
+unsent work before changing where new notifications go. Disabling a destination, removing its topic membership or
+deleting it likewise cancels unsent work. Deleting it does not delete the message history.
 
-Format 48 removes personal pause, quiet-hour and time-zone columns from device and pairing records. Legacy personal
-settings no longer suppress delivery; management ownership, topic choices and subscription expiry remain explicit.
-Rule schedules retain their separate time-zone setting. Optional protocol-family rule scope is stored in the existing
-bounded rule document and matched against the primary source decoder family detached on the existing event observer.
-It adds no activity table, event row, index, network call, or database lookup on the receiver callback.
+An emitted alert stores one immutable message snapshot containing its rule/topic names, title, body and selected
+popup action. Each chosen destination gets one small delivery row referencing that message. At R emitted alerts and
+D destinations per alert per hour, this writes R messages and R × D delivery rows. The system retains the newest
+2,000 messages plus messages protected by unsent work, at most 2,000 pending/retry deliveries, and at most 20,000
+retained delivery rows and protected recipient rows. Unsent work expires after one hour; terminal delivery rows and
+unprotected old messages are pruned by their existing bounds. Message source-call references, action fields and
+recording readiness keep their existing ownership and do not add another notification queue or history stream.
 
-Format 49 appends `action_kind` and nullable `action_entity_ref_json` to each existing alert message. The popup can
-open the canonical destination selected from that specific event without confusing its action with notification-tap
-behavior. Rule changes, deleted rules and later channel or identity changes cannot reconstruct the event's original
-chosen destination. The snapshot therefore belongs to the existing immutable message instead of a new table, arbitrary
-URL, reader-side guess or scan of receiver activity. Rules retain one bounded action-button boolean each, and the existing
-alert-configuration metadata retains the separate built-in choice.
+One shared dispatcher owns retries, expiry and outcomes for SMTP, Pushover and Direct browser Web Push. Connector
+workers use the same stored queue independently so a slow SMTP connection does not hold browser or Pushover sends.
+The partial pending index leads with `(connector,next_at_ms,id)` for due work on one connector. The
+`(destination_id,id)` index supports destination cleanup and latest operator-visible delivery outcomes. History
+paging retains its topic/time index and message-primary-key seek; exact recording/Activity connections retain the
+sparse source-call index. Provider acceptance means accepted for delivery, not proof that a person read the message.
 
-For R emitted alerts per hour, this still writes R messages and R × D deliveries, with no extra event, recipient or
-history row. The nullable reference is limited to 2,048 JSON characters and the action kind is a fixed enum. Typical
-canonical references contain only their kind and stable identifier. The UTF-8 text bound is below 8 KiB per populated
-reference, plus its short kind and SQLite row overhead; the latest 2,000 messages plus at most 2,000 older protected
-messages bound raw reference text below 32 MiB. Disabled or unresolved actions have `none` and NULL, retaining no
-invented destination. Existing message retention, expiry protection and deletion remove the snapshot with its message.
+The adjacent format-78-to-79 migration preserves topics, rules, message text/actions/source references, Direct IDs,
+management ownership, topic choices, VAPID keys and pending Direct work. It replaces only the bounded destination,
+membership and delivery tables and their indexes. The alert message b-tree and every Activity table/index remain
+unchanged. Temporary workspace therefore follows bounded configuration/notification data, not retained Activity.
+Delivery IDs and the allocator high-water mark survive, including when the old delivery table is empty.
 
-The existing message primary key supports a selected alert's action lookup and the topic/time index supports bounded
-history pages; no action predicate, table or index is added. Representative `EXPLAIN QUERY PLAN` checks retain the
-message primary-key seek and topic/time seek without a temporary sort. Action context is detached and resolved on
-existing observer/alert workers; receiver callbacks add no database, network or filesystem work. The adjacent migration
-preserves prior Listen popup actions with a `live` kind and NULL entity reference, and leaves other historical destinations
-unresolved. Exact frozen-source, target-DDL, rollback/retry, preservation and integrity tests cover the transformation.
-
-A fresh SQLite sample with 1,000 messages containing 2,048-byte ASCII bodies, 1,000 devices, 1,000 memberships
-and 1,000 pending deliveries added 4,587,520 allocated database bytes. This measures page allocation for that fixture,
-not throughput, WAL growth or a full Unicode worst case. The four-byte UTF-8 bound on message text is under
-11 KiB per message before SQLite and index overhead; message count rather than activity retention controls growth.
-Membership lookup uses `(topic_id,device_id)`, single alert details seek the message primary key, topic history uses
-`(topic_id,created_at_ms,id)`, pending delivery uses its partial due-time index, and relay outcome lookup uses the
-snapshot `(alert_id,remote_device_id)` index. Representative-volume tests check those plans without a temporary
-history sort. Queued relay reconciliation reads one representative per alert in rotating batches of at most 100,
-including when the topic is hidden or push mode changes. It scans only this capped delivery table; a 20,000-row
-fixture completed 11 batches in approximately 65 ms without another index. Attempted retries also participate
-because the relay may have accepted an initial POST whose response was lost; untouched pending work stays local.
-This is a local correctness sample,
-not a latency guarantee. Active relay work prevents topic deletion until its suppression metadata is no longer
-needed. A trusted provider acceptance may supersede a local cancellation, expiry or failure; an observed open
-remains final. Migration tests preserve populated prior state, check the exact fingerprint, and run SQLite integrity.
+Hosted subscriptions, registration credentials and temporary enrollment tables are retired. Pending hosted work is
+cancelled locally; accepted historical outcomes remain identified as retired hosted delivery. Migration makes no
+network request, cannot recall a notification already accepted by the old service, and never resends old hosted
+messages through a newly configured connector. SMTP and Pushover begin disabled. Direct delivery retains its prior
+enabled selection and private VAPID material. Existing configuration/history pair identity and both format markers
+are updated only by the bundled Application Migrator. Runtime startup validates without migration or repair.
 
 ## Verification
 

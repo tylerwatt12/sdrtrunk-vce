@@ -184,11 +184,14 @@ class Format70To71DatabaseMigrationTest
     { return snapshot(connection, omitPortable, false); }
     private static Map<String,List<String>> snapshot(Connection connection, boolean omitPortable, boolean upgradedPreferences) throws Exception
     {
+        boolean currentNotifications = upgradedPreferences || DatabaseFormatCatalog.inspect(connection).version() >= 79;
         Map<String,List<String>> result = new LinkedHashMap<>(); List<String> tables = new ArrayList<>();
         try(var query = connection.createStatement(); var values = query.executeQuery("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name"))
         { while(values.next()) tables.add(values.getString(1)); }
         for(String table: tables)
         {
+            // Only full-current comparisons exclude notification objects explicitly replaced in format 79.
+            if(currentNotifications && CurrentFormatTestDatabase.replacedNotificationTable(table)) continue;
             if(table.equals("p25_site_bsi"))
             {
                 // No callsign rows existed in this frozen pair, so the later BSI owner must remain empty.
@@ -218,12 +221,15 @@ class Format70To71DatabaseMigrationTest
             {
                 while(values.next())
                 {
+                    if(currentNotifications && CurrentFormatTestDatabase.retiredNotificationRow(table, values)) continue;
                     StringBuilder row = new StringBuilder();
                     for(int index = 1; index <= values.getMetaData().getColumnCount(); index++)
                     {
                         if(CurrentFormatTestDatabase.addedHistoryColumn(table, values, index) ||
                             CurrentFormatTestDatabase.addedAudioOrderPreference(table, values, index)) continue;
-                        Object value = values.getObject(index);
+                        Object value = currentNotifications && table.equals("application_settings") &&
+                            values.getString("key").equals("alert.configuration") ?
+                            CurrentFormatTestDatabase.retainedValue(table, values, index, DatabaseFormatCatalog.CURRENT_VERSION) : values.getObject(index);
                         if(upgradedPreferences && table.equals("web_user"))
                         {
                             String column = values.getMetaData().getColumnName(index);

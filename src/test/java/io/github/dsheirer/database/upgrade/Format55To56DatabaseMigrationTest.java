@@ -348,6 +348,7 @@ class Format55To56DatabaseMigrationTest
         for(String table: tables)
         {
             if(CurrentFormatTestDatabase.addedCurrentTable(connection, table)) continue;
+            if(splitProjection && CurrentFormatTestDatabase.replacedNotificationTable(table)) continue;
             List<String> values = new ArrayList<>();
             try(var sql = connection.createStatement(); var rows = sql.executeQuery(
                 "SELECT * FROM " + CurrentFormatTestDatabase.retainedMonolithQuery(connection, table, splitProjection)))
@@ -360,6 +361,7 @@ class Format55To56DatabaseMigrationTest
                 while(rows.next())
                 {
                     if(splitProjection && CurrentFormatTestDatabase.changedEncryptionStatistic(table, rows)) continue;
+                    if(splitProjection && CurrentFormatTestDatabase.retiredNotificationRow(table, rows)) continue;
                     String key = rows.getString(1);
                     if(table.equals("database_metadata") && DatabaseFormatCatalog.FORMAT_VERSION_KEY.equals(key)) continue;
                     if(applyRetirement && table.equals("application_settings") && VOICE_KEY.equals(key)) continue;

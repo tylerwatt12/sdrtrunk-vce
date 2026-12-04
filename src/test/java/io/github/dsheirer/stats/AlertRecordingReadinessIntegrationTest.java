@@ -27,9 +27,9 @@ class AlertRecordingReadinessIntegrationTest
     @TempDir Path directory;
     private static final String CHANNEL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-    @Test void firstEligibleProxyAndDirectCallAndToneDeliveriesAlreadyHaveExactPlayableRelatedRecordingWithoutActivity() throws Exception
+    @Test void firstEligibleEmailAndDirectCallAndToneDeliveriesAlreadyHaveExactPlayableRelatedRecordingWithoutActivity() throws Exception
     {
-        for(String mode: List.of("proxy", "direct"))
+        for(String mode: List.of("smtp", "direct"))
         {
             for(String trigger: List.of("call", "tone"))
             {
@@ -55,7 +55,7 @@ class AlertRecordingReadinessIntegrationTest
                     assertTrue(catalog.submit(audio, call, Files.size(audio), null));
                     await(() -> eligible(alerts), 2000);
                     AlertDelivery delivery = alerts.pendingDeliveries(10).getFirst();
-                    assertEquals(mode, delivery.method());
+                    assertEquals(mode, delivery.connector());
                     assertEquals(trigger, alerts.historyItem(delivery.alertId()).orElseThrow().get("event_type"));
                     String source = alerts.sourceCallUuid(delivery.alertId()).orElseThrow();
                     assertEquals(SourceCallReference.fromToken(mode + ":" + trigger), source);
@@ -83,7 +83,7 @@ class AlertRecordingReadinessIntegrationTest
             var subscription = catalog.addRecordingReadyListener(ready ->
                 alerts.receiveRecordingReady(ready.sourceCallReferences())))
         {
-            configure(alerts, "proxy", "call");
+            configure(alerts, "smtp", "call");
             alerts.saveRule(rule("other", "event"), alerts.configuration().revision());
             CountDownLatch projected = projectionSignal(alerts, "call");
             var call = call("waiting:call");
@@ -102,7 +102,7 @@ class AlertRecordingReadinessIntegrationTest
             await(() -> eligible(alerts), 1000);
             AlertDelivery immediate = alerts.pendingDeliveries(10).getFirst();
             assertEquals("event", alerts.historyItem(immediate.alertId()).orElseThrow().get("event_type"));
-            alerts.completeDelivery(immediate.id(), "push_accepted", "", "", 0);
+            alerts.completeDelivery(immediate.id(), "accepted", "", "", 0);
 
             await(() -> eligible(alerts), 3500);
             AlertDelivery timedOut = alerts.pendingDeliveries(10).getFirst();
@@ -132,13 +132,12 @@ class AlertRecordingReadinessIntegrationTest
     private static void configure(TopicAlertService alerts, String mode, String trigger) throws Exception
     {
         var config = alerts.configuration();
-        alerts.updateConfiguration(new TopicAlertConfiguration(config.revision(),
-            new TopicAlertConfiguration.PushSettings(true, mode, mode.equals("direct") ? "https://receiver.example.com" : "", "Receiver"),
+        alerts.updateConfiguration(new TopicAlertConfiguration(config.revision(), true, "Receiver", "https://receiver.example.com",
             List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)),
-            List.of(rule("ready", trigger))), config.revision());
-        alerts.saveDevice(new AlertDevice("phone", "Phone", mode, mode.equals("proxy") ? "remote-phone" : "",
-            mode.equals("direct") ? "https://fcm.googleapis.com/synthetic" : "", "key", "auth", "a".repeat(64),
-            List.of("fire"), false));
+            List.of(rule("ready", trigger)), false), config.revision());
+        alerts.saveDestination(new NotificationDestination("phone", "Phone", true,
+            mode.equals("direct") ? new NotificationDestination.Browser("https://fcm.googleapis.com/synthetic", "key", "auth", "a".repeat(64), false) :
+                new NotificationDestination.Email("dispatch@example.test"), List.of("fire")));
     }
 
     private static AlertRule rule(String id, String trigger)

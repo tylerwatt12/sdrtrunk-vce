@@ -21,7 +21,7 @@ public final class Format78TestDatabase
             connection.setAutoCommit(false);
             new Format77To78DatabaseMigration().migrate(connection);
             DatabaseFormatCatalog.stampForMigration(connection, 78);
-            DatabaseFormatCatalog.requireCurrent(connection);
+            if(DatabaseFormatCatalog.inspect(connection).version() != 78) throw new IllegalStateException("Frozen format-78 fixture differs");
             connection.commit();
         }
         return database;

@@ -35,7 +35,7 @@ class Format51To52DatabaseMigrationTest
             try(Connection connection = open(database))
             {
                 before = contentsForCurrentUpgrade(connection);
-                indexes = indexDefinitions(connection);
+                indexes = indexDefinitions(connection, true);
             }
             List<String> progress = new ArrayList<>();
             var result = new ApplicationMigrationService().migrateCurrent(dataRoot, backup, progress::add);
@@ -46,7 +46,7 @@ class Format51To52DatabaseMigrationTest
             {
                 assertEquals(DatabaseFormatCatalog.CURRENT_VERSION, DatabaseFormatCatalog.requireCurrent(connection).version());
                 assertEquals(before, currentContents(connection), "Retain every value, tone fact, statistic and allocator");
-                assertRetainedIndexes(connection, indexes);
+                assertRetainedIndexes(connection, indexes, true);
                 integrity(connection);
             }
             if(backup)
@@ -269,6 +269,7 @@ class Format51To52DatabaseMigrationTest
         for(String table:tables)
         {
             if(CurrentFormatTestDatabase.addedCurrentTable(connection, table)) continue;
+            if(targetFormat >= 79 && CurrentFormatTestDatabase.replacedNotificationTable(table)) continue;
             if(table.equals("p25_site_bsi"))
             {
                 // This fixture has no historical channel callsigns to transfer into the format-73 owner.
@@ -285,6 +286,7 @@ class Format51To52DatabaseMigrationTest
                 while(rows.next())
                 {
                     if(targetFormat >= 69 && CurrentFormatTestDatabase.changedEncryptionStatistic(table, rows)) continue;
+                    if(targetFormat >= 79 && CurrentFormatTestDatabase.retiredNotificationRow(table, rows)) continue;
                     List<String> row=new ArrayList<>();
                     for(int column=1;column<=rows.getMetaData().getColumnCount();column++)
                     {
@@ -318,6 +320,11 @@ class Format51To52DatabaseMigrationTest
 
     private static Map<String,RetainedIndex> indexDefinitions(Connection connection) throws Exception
     {
+        return indexDefinitions(connection, false);
+    }
+
+    private static Map<String,RetainedIndex> indexDefinitions(Connection connection, boolean currentUpgrade) throws Exception
+    {
         var result = new LinkedHashMap<String,RetainedIndex>();
         CurrentFormatTestDatabase.retainedMonolithTables(connection);
         boolean paired = io.github.dsheirer.database.ConfigurationHistoryDatabase.isPairedConfiguration(connection);
@@ -335,6 +342,7 @@ class Format51To52DatabaseMigrationTest
             while(rows.next())
             {
                 String name = rows.getString("name");
+                if(currentUpgrade && CurrentFormatTestDatabase.replacedNotificationIndex(name)) continue;
                 assertNull(result.put(name, new RetainedIndex(rows.getString("role"),
                     new SqliteSchemaValidator.Definition("index", name, rows.getString("sql")))),
                     "A retained index belongs to exactly one database role: " + name);
@@ -346,7 +354,13 @@ class Format51To52DatabaseMigrationTest
     private static void assertRetainedIndexes(Connection connection, Map<String,RetainedIndex> expected)
         throws Exception
     {
-        Map<String,RetainedIndex> actual = indexDefinitions(connection);
+        assertRetainedIndexes(connection, expected, false);
+    }
+
+    private static void assertRetainedIndexes(Connection connection, Map<String,RetainedIndex> expected, boolean currentUpgrade)
+        throws Exception
+    {
+        Map<String,RetainedIndex> actual = indexDefinitions(connection, currentUpgrade);
         assertEquals(expected.keySet(), actual.keySet(), "Preserve the complete retained index name set");
         for(var entry: expected.entrySet())
         {

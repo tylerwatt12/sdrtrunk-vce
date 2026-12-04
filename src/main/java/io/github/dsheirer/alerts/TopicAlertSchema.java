@@ -43,79 +43,47 @@ public final class TopicAlertSchema
                 )
                 """);
             statement.execute("CREATE INDEX idx_topic_alert_rule_topic ON topic_alert_rule(topic_id)");
-            statement.execute("""
-                CREATE TABLE topic_alert_device (
-                    id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 80),
-                    name TEXT NOT NULL CHECK(length(name)<=80),
-                    method TEXT NOT NULL CHECK(method IN ('direct','proxy')),
-                    remote_device_id TEXT NOT NULL CHECK(length(remote_device_id)<=240),
-                    endpoint TEXT NOT NULL CHECK(length(endpoint)<=2048),
-                    p256dh TEXT NOT NULL CHECK(length(p256dh)<=160),
-                    auth TEXT NOT NULL CHECK(length(auth)<=160),
-                    manage_token_hash TEXT NOT NULL UNIQUE CHECK(length(manage_token_hash)=64),
-                    subscription_expired INTEGER NOT NULL DEFAULT 0 CHECK(subscription_expired IN (0,1)),
-                    CHECK((method='proxy' AND length(remote_device_id)>0) OR
-                        (method='direct' AND length(endpoint)>0 AND length(p256dh)>0 AND length(auth)>0))
-                )
-                """);
-            statement.execute("CREATE UNIQUE INDEX idx_topic_alert_device_remote ON topic_alert_device(remote_device_id) WHERE remote_device_id<>''");
-            statement.execute("""
-                CREATE TABLE topic_alert_membership (
-                    device_id TEXT NOT NULL REFERENCES topic_alert_device(id) ON DELETE CASCADE,
-                    topic_id TEXT NOT NULL REFERENCES topic_alert_topic(id) ON DELETE CASCADE,
-                    PRIMARY KEY(device_id,topic_id)
-                ) WITHOUT ROWID
-                """);
-            statement.execute("CREATE INDEX idx_topic_alert_membership_topic ON topic_alert_membership(topic_id,device_id)");
-            statement.execute("""
-                CREATE TABLE topic_alert_enrollment (
-                    id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 80),
-                    remote_enrollment_id TEXT NOT NULL UNIQUE CHECK(length(remote_enrollment_id) BETWEEN 1 AND 240),
-                    enrollment_url TEXT NOT NULL CHECK(length(enrollment_url)<=2048),
-                    code TEXT NOT NULL CHECK(length(code)<=240),
-                    manage_token_hash TEXT NOT NULL UNIQUE CHECK(length(manage_token_hash)=64),
-                    created_at_ms INTEGER NOT NULL CHECK(created_at_ms>0),
-                    expires_at_ms INTEGER NOT NULL CHECK(expires_at_ms>created_at_ms),
-                    status TEXT NOT NULL CHECK(status IN ('pending','completed','expired','cancelled')),
-                    device_id TEXT REFERENCES topic_alert_device(id) ON DELETE SET NULL
-                )
-                """);
-            statement.execute("CREATE INDEX idx_topic_alert_enrollment_expiry ON topic_alert_enrollment(expires_at_ms,id)");
-            statement.execute("""
-                CREATE TABLE topic_alert_enrollment_topic (
-                    enrollment_id TEXT NOT NULL REFERENCES topic_alert_enrollment(id) ON DELETE CASCADE,
-                    topic_id TEXT NOT NULL REFERENCES topic_alert_topic(id) ON DELETE CASCADE,
-                    PRIMARY KEY(enrollment_id,topic_id)
-                ) WITHOUT ROWID
-                """);
             statement.execute(messageSql(true, true));
             statement.execute("CREATE INDEX idx_topic_alert_message_topic_time ON topic_alert_message(topic_id,created_at_ms DESC,id)");
             statement.execute("CREATE INDEX idx_topic_alert_message_time ON topic_alert_message(created_at_ms DESC,id)");
             createSourceCallIndex(statement);
-            statement.execute("""
-                CREATE TABLE topic_alert_delivery (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    alert_id TEXT NOT NULL REFERENCES topic_alert_message(id) ON DELETE CASCADE,
-                    device_id TEXT REFERENCES topic_alert_device(id) ON DELETE SET NULL,
-                    remote_device_id TEXT NOT NULL CHECK(length(remote_device_id)<=240),
-                    method TEXT NOT NULL CHECK(method IN ('direct','proxy')),
-                    state TEXT NOT NULL CHECK(state IN ('pending','retry','queued','push_accepted','failed','expired','cancelled','opened')),
-                    attempts INTEGER NOT NULL CHECK(attempts BETWEEN 0 AND 100),
-                    next_at_ms INTEGER NOT NULL CHECK(next_at_ms>=0),
-                    remote_id TEXT NOT NULL CHECK(length(remote_id)<=240),
-                    error TEXT NOT NULL CHECK(length(error)<=512),
-                    updated_at_ms INTEGER NOT NULL CHECK(updated_at_ms>0),
-                    UNIQUE(alert_id,device_id)
-                )
-                """);
-            statement.execute("CREATE INDEX idx_topic_alert_delivery_pending ON topic_alert_delivery(next_at_ms,id) WHERE state IN ('pending','retry')");
-            statement.execute("CREATE INDEX idx_topic_alert_delivery_device ON topic_alert_delivery(device_id,id)");
-            statement.execute("CREATE UNIQUE INDEX idx_topic_alert_delivery_remote ON topic_alert_delivery(alert_id,remote_device_id) WHERE remote_device_id<>''");
+            createDeliveryTables(connection, "main");
             statement.execute("INSERT INTO topic_alert_topic VALUES('administrator-alerts','Administrator alerts','Tuner, USB, channel, computer, recording, and streaming issues and recovery updates.',0,1,1)");
             statement.execute("""
                 INSERT INTO application_settings(key,settings_json,updated_at_ms)
-                VALUES('alert.configuration','{"revision":1,"builtin_action_button_enabled":false,"push":{"enabled":false,"mode":"proxy","site_url":"","sender_label":"VCE installation"}}',1)
+                VALUES('alert.configuration','{"revision":1,"enabled":false,"sender_label":"VCE installation","site_url":"","builtin_action_button_enabled":false}',1)
                 """);
+        }
+    }
+
+    /** Only fresh creation and the adjacent migrator call this shared authoritative delivery DDL. */
+    public static void createDeliveryTables(Connection connection, String schema) throws SQLException
+    {
+        if(!List.of("main", "configuration").contains(schema)) throw new SQLException("Unknown notification schema");
+        try(Statement statement = connection.createStatement())
+        {
+            statement.execute("CREATE TABLE " + schema + ".notification_destination (" +
+                "id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 80)," +
+                "name TEXT NOT NULL CHECK(length(name)<=80),enabled INTEGER NOT NULL CHECK(enabled IN (0,1))," +
+                "connector TEXT NOT NULL CHECK(length(connector) BETWEEN 1 AND 40)," +
+                "settings_json TEXT NOT NULL CHECK(json_valid(settings_json) AND length(settings_json)<=8192 AND json_type(settings_json)='object' AND json_extract(settings_json,'$.type')=connector))");
+            statement.execute("CREATE UNIQUE INDEX " + schema + ".idx_notification_browser_token ON notification_destination(json_extract(settings_json,'$.manage_token_hash')) WHERE connector='direct'");
+            statement.execute("CREATE TABLE " + schema + ".notification_membership (" +
+                "destination_id TEXT NOT NULL REFERENCES notification_destination(id) ON DELETE CASCADE," +
+                "topic_id TEXT NOT NULL REFERENCES topic_alert_topic(id) ON DELETE CASCADE," +
+                "PRIMARY KEY(destination_id,topic_id)) WITHOUT ROWID");
+            statement.execute("CREATE INDEX " + schema + ".idx_notification_membership_topic ON notification_membership(topic_id,destination_id)");
+            statement.execute("CREATE TABLE " + schema + ".topic_alert_delivery (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "alert_id TEXT NOT NULL REFERENCES topic_alert_message(id) ON DELETE CASCADE," +
+                "destination_id TEXT REFERENCES notification_destination(id) ON DELETE SET NULL," +
+                "connector TEXT NOT NULL CHECK(length(connector) BETWEEN 1 AND 40)," +
+                "state TEXT NOT NULL CHECK(state IN ('pending','retry','accepted','failed','expired','cancelled','opened'))," +
+                "attempts INTEGER NOT NULL CHECK(attempts BETWEEN 0 AND 100),next_at_ms INTEGER NOT NULL CHECK(next_at_ms>=0)," +
+                "remote_id TEXT NOT NULL CHECK(length(remote_id)<=240),error TEXT NOT NULL CHECK(length(error)<=512)," +
+                "updated_at_ms INTEGER NOT NULL CHECK(updated_at_ms>0),UNIQUE(alert_id,destination_id))");
+            statement.execute("CREATE INDEX " + schema + ".idx_topic_alert_delivery_pending ON topic_alert_delivery(connector,next_at_ms,id) WHERE state IN ('pending','retry')");
+            statement.execute("CREATE INDEX " + schema + ".idx_topic_alert_delivery_destination ON topic_alert_delivery(destination_id,id)");
         }
     }
 
@@ -178,9 +146,9 @@ public final class TopicAlertSchema
             if(!rows.next() || !"Administrator alerts".equals(rows.getString(1)) || rows.getInt(2) != 1)
                 throw new SQLException("Missing or invalid built-in alert topic");
         }
-        try(Statement statement = connection.createStatement(); var rows = statement.executeQuery("SELECT json_extract(settings_json,'$.revision'),json_type(settings_json,'$.builtin_action_button_enabled') FROM application_settings WHERE key='alert.configuration'"))
+        try(Statement statement = connection.createStatement(); var rows = statement.executeQuery("SELECT json_extract(settings_json,'$.revision'),json_type(settings_json,'$.builtin_action_button_enabled'),json_type(settings_json,'$.enabled') FROM application_settings WHERE key='alert.configuration'"))
         {
-            if(!rows.next() || rows.getLong(1) < 1 || !("true".equals(rows.getString(2)) || "false".equals(rows.getString(2))))
+            if(!rows.next() || rows.getLong(1) < 1 || !("true".equals(rows.getString(2)) || "false".equals(rows.getString(2))) || !("true".equals(rows.getString(3)) || "false".equals(rows.getString(3))))
                 throw new SQLException("Missing or invalid alert configuration action-button setting");
         }
         try(Statement statement = connection.createStatement(); var rows = statement.executeQuery(

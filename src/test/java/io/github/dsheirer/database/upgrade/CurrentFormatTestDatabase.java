@@ -392,6 +392,26 @@ public final class CurrentFormatTestDatabase
         return false;
     }
 
+    /** Format 79 explicitly replaces these bounded notification tables; its populated fixture verifies the conversion. */
+    static boolean replacedNotificationTable(String table)
+    {
+        return List.of("topic_alert_device", "topic_alert_membership", "topic_alert_enrollment", "topic_alert_enrollment_topic",
+            "topic_alert_delivery", "notification_destination", "notification_membership").contains(table);
+    }
+
+    static boolean replacedNotificationIndex(String name)
+    {
+        return name.startsWith("idx_topic_alert_delivery_") || name.startsWith("idx_topic_alert_device_") ||
+            name.startsWith("idx_topic_alert_membership_") || name.startsWith("idx_topic_alert_enrollment_") || name.startsWith("idx_notification_");
+    }
+
+    /** Only the retired credential owner, new connector owner and replaced-index samples are excluded. */
+    static boolean retiredNotificationRow(String table, ResultSet rows) throws SQLException
+    {
+        return table.equals("application_settings") && List.of("alerts.push.credentials", "alerts.notification.connectors").contains(rows.getString("key")) ||
+            table.startsWith("sqlite_stat") && replacedNotificationTable(rows.getString("tbl"));
+    }
+
     /** Format 69 refreshes samples for these indexes only; frozen earlier segments retain all samples. */
     static boolean changedEncryptionStatistic(String table, ResultSet rows) throws SQLException
     {
@@ -409,6 +429,18 @@ public final class CurrentFormatTestDatabase
     /** Frozen single-file comparisons stop at 62; full-current comparisons include later declared upgrades. */
     static Object retainedValue(String table, ResultSet rows, int column, int targetFormat) throws Exception
     {
+        if(targetFormat >= 79 && table.equals("application_settings") && rows.getString("key").equals("alert.configuration") &&
+            rows.getMetaData().getColumnName(column).equals("settings_json"))
+        {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var root = mapper.readTree(rows.getString(column));
+            var delivery = root.has("push") ? root.path("push") : root;
+            var value = mapper.createObjectNode();
+            value.put("revision", root.path("revision").asLong()); value.put("enabled", delivery.path("enabled").asBoolean());
+            value.put("sender_label", delivery.path("sender_label").asText()); value.put("site_url", delivery.path("site_url").asText());
+            value.put("builtin_action_button_enabled", root.path("builtin_action_button_enabled").asBoolean());
+            return mapper.writeValueAsString(value);
+        }
         if(targetFormat >= 69 && table.equals("receiver_activity_event") &&
             rows.getMetaData().getColumnName(column).equals("encrypted"))
             return rows.getInt(column) == 1 || List.of(6,8,10,17,20,26).contains(rows.getInt("event_type_code")) ? 2 : 0;

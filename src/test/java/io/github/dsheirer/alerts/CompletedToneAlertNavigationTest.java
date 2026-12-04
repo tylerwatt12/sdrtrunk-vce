@@ -34,8 +34,8 @@ class CompletedToneAlertNavigationTest
             try(var service = new TopicAlertService(new TopicAlertStore(database), () -> START + 2000))
             {
                 service.updateConfiguration(new TopicAlertConfiguration(1,
-                    new TopicAlertConfiguration.PushSettings(true, "proxy", "", "VCE"),
-                    List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule)), 1);
+                    true, "VCE", "",
+                    List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule), false), 1);
                 var decoder = kind == ChannelKind.TRUNKED ? DecoderType.P25_PHASE1 : DecoderType.P25_CONVENTIONAL;
                 var source = new CallLegSource(decoder, CHANNEL, "Dispatch", null, 0, null, null, kind,
                     kind == ChannelKind.TRUNKED, SYSTEM);

@@ -5,14 +5,16 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.HashSet;
 import java.util.List;
 
-/** Bounded administrator configuration. Push credentials are kept under a separate private settings key. */
-public record TopicAlertConfiguration(long revision, PushSettings push, List<AlertTopic> topics, List<AlertRule> rules,
+/** Bounded administrator configuration. Connector settings and credentials have a separate private persistence owner. */
+public record TopicAlertConfiguration(long revision, boolean enabled, @JsonProperty("sender_label") String senderLabel,
+                                     @JsonProperty("site_url") String browserSiteUrl, List<AlertTopic> topics, List<AlertRule> rules,
                                      @JsonProperty("builtin_action_button_enabled") boolean builtinActionButtonEnabled)
 {
     public TopicAlertConfiguration
     {
         if(revision < 1) throw new IllegalArgumentException("Alert revision must be positive");
-        push = push != null ? push : PushSettings.defaults();
+        senderLabel = AlertRule.text(senderLabel != null ? senderLabel : "VCE installation", "Sender label", 80, false);
+        browserSiteUrl = AlertRule.text(browserSiteUrl, "Site URL", 2048, true);
         topics = topics != null ? List.copyOf(topics) : List.of(AlertTopic.administratorAlerts());
         rules = rules != null ? List.copyOf(rules) : List.of();
         if(topics.size() > 256 || rules.size() > 512) throw new IllegalArgumentException("Too many topics or rules");
@@ -28,26 +30,14 @@ public record TopicAlertConfiguration(long revision, PushSettings push, List<Ale
         }
     }
 
-    public TopicAlertConfiguration(long revision, PushSettings push, List<AlertTopic> topics, List<AlertRule> rules)
+    public TopicAlertConfiguration(long revision, boolean enabled, String senderLabel, String browserSiteUrl,
+                                   List<AlertTopic> topics, List<AlertRule> rules)
     {
-        this(revision, push, topics, rules, false);
+        this(revision, enabled, senderLabel, browserSiteUrl, topics, rules, false);
     }
 
     public static TopicAlertConfiguration defaults()
     {
-        return new TopicAlertConfiguration(1, PushSettings.defaults(), List.of(AlertTopic.administratorAlerts()), List.of());
-    }
-
-    public record PushSettings(boolean enabled, String mode, @JsonProperty("site_url") String siteUrl,
-                               @JsonProperty("sender_label") String senderLabel)
-    {
-        public PushSettings
-        {
-            mode = mode != null ? mode : "proxy";
-            if(!List.of("direct", "proxy").contains(mode)) throw new IllegalArgumentException("Unknown push mode");
-            siteUrl = AlertRule.text(siteUrl, "Site URL", 2048, true);
-            senderLabel = AlertRule.text(senderLabel != null ? senderLabel : "VCE installation", "Sender label", 80, false);
-        }
-        public static PushSettings defaults() { return new PushSettings(false, "proxy", "", "VCE installation"); }
+        return new TopicAlertConfiguration(1, false, "VCE installation", "", List.of(AlertTopic.administratorAlerts()), List.of(), false);
     }
 }

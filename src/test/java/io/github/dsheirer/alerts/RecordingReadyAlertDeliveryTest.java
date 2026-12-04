@@ -28,7 +28,7 @@ class RecordingReadyAlertDeliveryTest
 
     @Test void exactReadinessReleasesBothArrivalOrdersForCallAndToneInEitherPushMode() throws Exception
     {
-        for(String mode: List.of("proxy", "direct"))
+        for(String mode: List.of("smtp", "direct"))
         for(String trigger: List.of("call", "tone"))
         for(boolean readyFirst: List.of(false, true))
         {
@@ -48,7 +48,7 @@ class RecordingReadyAlertDeliveryTest
                     assertTrue(service.receiveRecordingReady(List.of(source))); service.drain();
                 }
                 AlertDelivery delivery = service.pendingDeliveries(100).getFirst();
-                assertEquals(mode, delivery.method());
+                assertEquals(mode, delivery.connector());
                 assertEquals(START, delivery.createdAtMs(), "Readiness does not move matching time");
                 assertTrue(service.receiveRecordingReady(List.of(source, source))); service.drain();
                 observe(service, trigger, 1, "ready:1"); service.drain();
@@ -63,7 +63,7 @@ class RecordingReadyAlertDeliveryTest
         for(var encryption: List.of(CallEncryptionState.CLEAR, CallEncryptionState.ENCRYPTED, CallEncryptionState.UNKNOWN))
         {
             AtomicLong clock = new AtomicLong(START);
-            try(var service = configured(clock, "proxy", "call"))
+            try(var service = configured(clock, "smtp", "call"))
             {
                 var completed = call(1, "no-recording", encryption);
                 assertFalse(completed.hasAudio()); assertFalse(completed.snapshot().recordAudio());
@@ -79,7 +79,7 @@ class RecordingReadyAlertDeliveryTest
     @Test void completedProjectionHasNoPcmAndUnknownEncryptionDoesNotBecomeClear() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
-        try(var service = configured(clock, "proxy", "call"))
+        try(var service = configured(clock, "smtp", "call"))
         {
             var rule = service.rules().getFirst();
             service.saveRule(new AlertRule(rule.id(), rule.name(), rule.topicId(), true, "call", "", "", "", "",
@@ -103,7 +103,7 @@ class RecordingReadyAlertDeliveryTest
         {
             AtomicLong clock = new AtomicLong(START);
             String trigger = type.equals("CALL_ALERT") ? "paging" : "event";
-            try(var service = configured(clock, "proxy", trigger))
+            try(var service = configured(clock, "smtp", trigger))
             {
                 service.receiveEventView(view("live:" + type, type, List.of())); service.drain();
                 assertEquals(1, service.pendingDeliveries(100).size(), type + " stays immediate without audio completion");
@@ -115,7 +115,7 @@ class RecordingReadyAlertDeliveryTest
     @Test void liveDcsRemainsImmediateAndCompletedCallDoesNotRepeatItsDcsObservation() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
-        try(var service = configured(clock, "proxy", "call"))
+        try(var service = configured(clock, "smtp", "call"))
         {
             service.saveRule(rule("dcs", "dcs"), service.configuration().revision());
             service.receiveEventView(view("live:voice", "CALL_GROUP", List.of("023"))); service.drain();
@@ -133,7 +133,7 @@ class RecordingReadyAlertDeliveryTest
     @Test void cooldownStartsAtCompletedCallMatchingAndDoesNotMoveWhenAudioBecomesReady() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
-        try(var service = configured(clock, "proxy", "call"))
+        try(var service = configured(clock, "smtp", "call"))
         {
             service.saveRule(new AlertRule("call", "call", "fire", true, "call", "", "", "", "",
                 AlertRule.Condition.all(), null, null, 1, "rule", false, "Call", "Call", "details"), service.configuration().revision());
@@ -151,7 +151,7 @@ class RecordingReadyAlertDeliveryTest
     @Test void retriesAndOtherAlertTypesRemainIndependentOfRecordingReadiness() throws Exception
     {
         AtomicLong clock = new AtomicLong(START);
-        try(var service = configured(clock, "proxy", "call"))
+        try(var service = configured(clock, "smtp", "call"))
         {
             service.saveRule(rule("event", "paging"), service.configuration().revision());
             observe(service, "call", 1, "retry:1"); service.drain();
@@ -164,9 +164,9 @@ class RecordingReadyAlertDeliveryTest
             service.receiveRecordingReady(List.of(SourceCallReference.fromToken("retry:1"))); service.drain();
             assertEquals(1, service.pendingDeliveries(100).size(), "Readiness must not shorten delivery retry backoff");
             clock.addAndGet(10_000); assertEquals(2, service.pendingDeliveries(100).size());
-            service.completeDelivery(callDelivery.id(), "push_accepted", "accepted", "", 0);
+            service.completeDelivery(callDelivery.id(), "accepted", "accepted", "", 0);
             service.receiveRecordingReady(List.of(SourceCallReference.fromToken("retry:1"))); service.drain();
-            assertEquals("push_accepted", service.delivery(callDelivery.id()).orElseThrow().state());
+            assertEquals("accepted", service.delivery(callDelivery.id()).orElseThrow().state());
             assertEquals(1, service.pendingDeliveries(100).size(), "Readiness cannot reopen an accepted delivery");
         }
     }
@@ -178,7 +178,7 @@ class RecordingReadyAlertDeliveryTest
         var store = new TopicAlertStore(database);
         try(var service = new TopicAlertService(store, clock::get))
         {
-            configure(service, "proxy", "call");
+            configure(service, "smtp", "call");
             observe(service, "call", 1, "restart:1"); observe(service, "call", 2, "restart:2"); service.drain();
             assertTrue(service.pendingDeliveries(100).isEmpty());
         }
@@ -204,7 +204,7 @@ class RecordingReadyAlertDeliveryTest
         var held = new CountDownLatch(1); var release = new CountDownLatch(1);
         try(var service = new TopicAlertService(store, clock::get))
         {
-            configure(service, "proxy", "call");
+            configure(service, "smtp", "call");
             Thread blocker = Thread.ofPlatform().start(() -> {
                 synchronized(store)
                 {
@@ -265,10 +265,11 @@ class RecordingReadyAlertDeliveryTest
     }
     private static void configure(TopicAlertService service, String mode, String trigger) throws Exception
     {
-        service.updateConfiguration(new TopicAlertConfiguration(1, new TopicAlertConfiguration.PushSettings(true, mode, "", "VCE test"),
-            List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule(trigger, trigger))), 1);
-        service.saveDevice(new AlertDevice("phone", "Phone", mode, mode.equals("proxy") ? "remote-phone" : "",
-            mode.equals("direct") ? "https://push.example.test/device" : "", "key", "auth", "a".repeat(64), List.of("fire"), false));
+        service.updateConfiguration(new TopicAlertConfiguration(1, true, "VCE test", "",
+            List.of(AlertTopic.administratorAlerts(), new AlertTopic("fire", "Fire", "", true, true, false)), List.of(rule(trigger, trigger)), false), 1);
+        service.saveDestination(new NotificationDestination("phone", "Phone", true, mode.equals("direct") ?
+            new NotificationDestination.Browser("https://push.example.test/device", "key", "auth", "a".repeat(64), false) :
+            new NotificationDestination.Email("team@example.test"), List.of("fire")));
     }
     private static AlertRule rule(String id, String trigger)
     {

@@ -58,3 +58,5 @@ for all published releases and their downloads.
 - [Alpha 9](whats-new-0.6.2-alpha-9.md)
 - [Alpha 10](whats-new-0.6.2-alpha-10.md)
 - [Nightly — September 7, 2026](whats-new-nightly-2026-09-07.md)
+
+- [Notifications](notifications.md) — Configure email, Pushover and Direct browser delivery for alert topics.

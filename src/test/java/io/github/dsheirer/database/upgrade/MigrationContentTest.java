@@ -159,6 +159,8 @@ class MigrationContentTest
         Path source = priorDatabase(61, database(root));
         populateAdditionalOwnershipCases(source);
         Map<String,List<String>> history;
+        Map<Long,List<String>> notificationDeliveries;
+        Map<Long,Long> retiredDeliveryTimes;
         try(var connection = open(source))
         {
             assertHealthyPopulatedHistory(connection);
@@ -170,8 +172,13 @@ class MigrationContentTest
             for(String table: List.of("p25_site_channel", "p25_site_channel_summary"))
                 assertEquals(0, scalar(connection, "SELECT count(*) FROM " + table +
                     " WHERE length(trim(callsign))>0"), table);
-            tables.addAll(List.of("alias_list_analog_activity_summary", "topic_alert_message", "topic_alert_delivery"));
+            tables.addAll(List.of("alias_list_analog_activity_summary", "topic_alert_message"));
             history = rows(connection, tables, false);
+            retiredDeliveryTimes = new LinkedHashMap<>();
+            try(var query = connection.createStatement(); var pending = query.executeQuery(
+                "SELECT id,updated_at_ms FROM topic_alert_delivery WHERE method='proxy' AND state IN ('pending','retry','queued')"))
+            { while(pending.next()) retiredDeliveryTimes.put(pending.getLong(1), pending.getLong(2)); }
+            notificationDeliveries = retainedNotificationDeliveries(connection, retiredDeliveryTimes.keySet());
         }
 
         var result = service().migrateCurrent(root, false, null);
@@ -180,6 +187,14 @@ class MigrationContentTest
         try(var connection = open(source))
         {
             assertEquals(history, rows(connection, new ArrayList<>(history.keySet()), false));
+            assertEquals(notificationDeliveries, retainedNotificationDeliveries(connection, retiredDeliveryTimes.keySet()),
+                "Format 79 preserves historical delivery fields except declared retirement outcomes and their update time");
+            for(var retired: retiredDeliveryTimes.entrySet())
+            {
+                long changedAt = scalar(connection, "SELECT updated_at_ms FROM topic_alert_delivery WHERE id=" + retired.getKey());
+                assertTrue(changedAt > 0 && changedAt >= retired.getValue());
+                assertNotEquals(retired.getValue().longValue(), changedAt, "Retiring pending hosted work records the new cancellation time");
+            }
             assertEquals(0, count(connection, "p25_site_bsi"));
             DatabaseFormatCatalog.requireCurrent(connection);
         }
@@ -485,6 +500,32 @@ class MigrationContentTest
         { assertTrue(row.next()); assertEquals("ok", row.getString(1)); }
     }
 
+    /** Project only the declared format-79 delivery conversion; every other retained delivery value stays exact. */
+    private static Map<Long,List<String>> retainedNotificationDeliveries(Connection connection, java.util.Set<Long> retiredDeliveryIds) throws Exception
+    {
+        boolean current = DatabaseFormatCatalog.inspectForMigration(connection).version() >= 79;
+        Map<Long,List<String>> result = new LinkedHashMap<>();
+        try(var query = connection.createStatement(); var rows = query.executeQuery("SELECT * FROM topic_alert_delivery ORDER BY id"))
+        {
+            while(rows.next())
+            {
+                String connector = rows.getString(current ? "connector" : "method");
+                String state = rows.getString("state");
+                boolean retiredPending = !current && connector.equals("proxy") && List.of("pending", "retry", "queued").contains(state);
+                String destination = rows.getString(current ? "destination_id" : "device_id");
+                if(!current && connector.equals("proxy")) { connector = "retired-cloud"; destination = null; }
+                if(retiredPending) state = "cancelled";
+                else if(!current && state.equals("push_accepted")) state = "accepted";
+                else if(!current && state.equals("queued")) state = "pending";
+                result.put(rows.getLong("id"), java.util.Arrays.asList(rows.getString("alert_id"), destination,
+                    connector, state, rows.getString("attempts"), rows.getString("next_at_ms"), rows.getString("remote_id"),
+                    retiredPending ? "Hosted push delivery was retired" : rows.getString("error"),
+                    retiredDeliveryIds.contains(rows.getLong("id")) ? "<retirement timestamp checked separately>" : rows.getString("updated_at_ms")));
+            }
+        }
+        return result;
+    }
+
     private static Map<String,List<String>> preservedRows(Connection connection) throws Exception
     { return rows(connection, PRESERVED_TABLES, true); }
 
@@ -494,11 +535,14 @@ class MigrationContentTest
         Map<String,List<String>> result = new LinkedHashMap<>();
         for(String table: tables)
         {
+            // These comparisons follow the full-current route; frozen rollback snapshots keep their exact tables.
+            if(convertedFields && CurrentFormatTestDatabase.replacedNotificationTable(table)) continue;
             List<String> values = new ArrayList<>();
             try(var statement = connection.createStatement(); var rows = statement.executeQuery("SELECT * FROM \"" + table + "\""))
             {
                 while(rows.next())
                 {
+                    if(convertedFields && CurrentFormatTestDatabase.retiredNotificationRow(table, rows)) continue;
                     if(convertedFields && table.equals("application_settings") &&
                         (rows.getString("key").equals("setup_wizard") ||
                             rows.getString("key").equals("receiver.nicknames") && rows.getString("settings_json").equals("{}") ||
