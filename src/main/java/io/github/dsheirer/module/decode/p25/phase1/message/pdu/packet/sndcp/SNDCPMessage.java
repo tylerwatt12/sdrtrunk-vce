@@ -48,9 +48,31 @@ public class SNDCPMessage
     @Override
     public String toString()
     {
+        if(!isValid()) return "TRUNCATED SNDCP MESSAGE";
         StringBuilder sb = new StringBuilder();
         sb.append(getPDUType());
         return sb.toString();
+    }
+
+    /**
+     * Bounds for the fields read by the existing control parsers. TIA-102.BAEB-C 6.3.1/6.3.2,
+     * V1 Figures 16/19 (PDF95/97, printed79/81). This does not qualify V2/V3 optional extensions.
+     */
+    static int minimumBits(PDUType type)
+    {
+        return switch(type)
+        {
+            case INBOUND_SNDCP_ACTIVATE_TDS_CONTEXT_REQUEST -> 80;
+            case OUTBOUND_SNDCP_ACTIVATE_TDS_CONTEXT_ACCEPT -> 104;
+            case OUTBOUND_SNDCP_ACTIVATE_TDS_CONTEXT_REJECT,
+                OUTBOUND_SNDCP_DEACTIVATE_TDS_CONTEXT_REQUEST -> 16;
+            default -> 4;
+        };
+    }
+
+    public boolean isValid()
+    {
+        return mMessage != null && mMessage.size() >= minimumBits(getPDUType());
     }
 
     /**

@@ -92,6 +92,22 @@ class SNDCPFactoryRoutingTest
         }
     }
 
+    @Test void truncatedControlHeadersCannotManufactureAcceptanceOrZeroValuedDetails()
+    {
+        for(String hex: new String[]{"014631C000020A000040000001", "01110000000000000000", "3100", "2100"})
+        {
+            boolean outbound = !hex.startsWith("0111");
+            BinaryMessage complete = BinaryMessage.loadHex(hex);
+            for(int length = 0; length < complete.size(); length++)
+            {
+                SNDCPMessage truncated = SNDCPMessageFactory.create(complete.getSubMessage(0, length), outbound);
+                assertEquals(SNDCPMessage.class, truncated.getClass());
+                assertFalse(truncated.isValid());
+                assertEquals("TRUNCATED SNDCP MESSAGE", truncated.toString());
+            }
+        }
+    }
+
     private static void assertData(String hex, boolean outbound, PDUType type)
     {
         SNDCPMessage message = SNDCPMessageFactory.create(BinaryMessage.loadHex(hex), outbound);

@@ -31,6 +31,8 @@ public class SNDCPMessageFactory
     public static SNDCPMessage create(BinaryMessage binaryMessage, boolean outbound)
     {
         PDUType pduType = SNDCPMessage.getPDUType(binaryMessage, outbound);
+        if(binaryMessage == null || binaryMessage.size() < SNDCPMessage.minimumBits(pduType))
+            return new SNDCPMessage(binaryMessage, outbound);
 
         switch(pduType)
         {

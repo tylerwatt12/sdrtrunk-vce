@@ -49,6 +49,7 @@ public class ActivateTdsContextReject extends SNDCPMessage
     @Override
     public String toString()
     {
+        if(!isValid()) return "TRUNCATED SNDCP MESSAGE";
         StringBuilder sb = new StringBuilder();
         sb.append(super.toString());
         sb.append(" NSAPI:").append(getNSAPI());
