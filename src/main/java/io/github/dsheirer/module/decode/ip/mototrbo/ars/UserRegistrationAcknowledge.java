@@ -43,6 +43,7 @@ public class UserRegistrationAcknowledge extends ARSHeader
     public String toString()
     {
         StringBuilder sb = new StringBuilder();
+        if(!isValid()) return "USER REGISTRATION ACKNOWLEDGE - INVALID MESSAGE LENGTH";
         if(isSuccessful())
         {
             sb.append("USER REGISTRATION SUCCESS - SESSION TIME:").append(getSessionTime());

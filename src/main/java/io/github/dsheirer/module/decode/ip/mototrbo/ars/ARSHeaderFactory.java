@@ -29,6 +29,7 @@ public class ARSHeaderFactory
 
     public static ARSHeader create(ARSPDUType pduType, BinaryMessage message, int offset)
     {
+        if(!ARSHeader.isEnvelopeValid(message, offset)) return new UnknownARSHeader(message, offset);
         switch(pduType)
         {
             case DEVICE_REGISTRATION:

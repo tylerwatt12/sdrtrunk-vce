@@ -20,86 +20,66 @@
 package io.github.dsheirer.module.decode.ip.mototrbo.ars;
 
 import io.github.dsheirer.bits.BinaryMessage;
-import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
-import java.util.Collections;
+import java.time.Instant;
 import java.util.List;
 
+/**
+ * Device ARS acknowledgement. Literal profile fixtures: Open25 Go main
+ * 25ec16b5ada6aefcf17ff34f19960bb3c06ba084, internal/motorola/ars_test.go.
+ * These acknowledge ARS processing; they do not prove a handset state transition or user receipt.
+ */
 public class RegistrationAcknowledgement extends ARSHeader
 {
-    private static final IntField TIMER_OR_REASON = IntField.range(25, 31);
+    private int mValue;
+    private Integer mRefreshUnits;
+    private Long mUnixTime;
+    private int mHeaderBytes;
 
-    /**
-     * Constructs a parser for a header contained within a binary message starting at the offset.
-     *
-     * @param message containing the header
-     * @param offset to the header within the message
-     */
     public RegistrationAcknowledgement(BinaryMessage message, int offset)
     {
         super(message, offset);
-    }
-
-    public String toString()
-    {
-        StringBuilder sb = new StringBuilder();
-
-        if(isValid())
+        if(!isValid()) return;
+        int control = octet(2);
+        if(control != 0x3F && control != 0xBF && control != 0xFF) { setValid(false); return; }
+        int pointer = 3;
+        if(hasHeaderExtension())
         {
-            sb.append("REGISTRATION ");
-
-            if(isSuccessful())
+            int extension = octet(pointer++);
+            mValue = extension & 0x7F;
+            if(isSuccessful()) mRefreshUnits = mValue;
+            if((extension & 0x80) != 0)
             {
-                sb.append("SUCCESS");
-
-                int units = getPayloadValue();
-
-                sb.append(" REFRESH IN:").append(units * 30).append("mins");
-            }
-            else
-            {
-                sb.append("FAIL");
-
-                int units = getPayloadValue();
-
-                if(units == 0)
-                {
-                    sb.append(" - UNAUTHORIZED DEVICE");
-                }
-                else
-                {
-                    sb.append(" REASON:").append(units);
-                }
+                if(isSuccessful() || !hasBytes(pointer, 1) || (octet(pointer) & 0x80) != 0)
+                { setValid(false); return; }
+                mRefreshUnits = octet(pointer++);
             }
         }
-        else
+        mHeaderBytes = pointer;
+        int remaining = getPayloadLength() + 2 - pointer;
+        if(remaining != 0)
         {
-            sb.append("REGISTRATION ACKNOWLEDGE - ERROR - INVALID MESSAGE LENGTH");
+            if(remaining != 5 || octet(pointer) != 4) { setValid(false); return; }
+            long timestamp = 0;
+            for(int index = 1; index <= 4; index++) timestamp = (timestamp << 8) | octet(pointer + index);
+            mUnixTime = timestamp;
         }
-
-        return sb.toString();
     }
 
-    /**
-     * Indicates if the registration succeeded (true) or failed (false)
-     */
-    public boolean isSuccessful()
+    public boolean isSuccessful() { return isValid() && !isAcknowledge(); }
+    public int getPayloadValue() { return mValue; }
+    public Integer getRefreshMinutes() { return isValid() && mRefreshUnits != null ? mRefreshUnits * 30 : null; }
+    public Long getUnixTime() { return isValid() ? mUnixTime : null; }
+    @Override public int getLength() { return mHeaderBytes > 0 ? mHeaderBytes * 8 : super.getLength(); }
+    @Override public List<Identifier> getIdentifiers() { return List.of(); }
+    @Override public String toString()
     {
-        return !isAcknowledge();
-    }
-
-    /**
-     * Payload value.  If successful, this is the number of 30 minute units until a registration
-     * refresh is required.  If unsuccessful, this is the reason (0-unauthorized device).
-     */
-    public int getPayloadValue()
-    {
-        return getMessage().getInt(TIMER_OR_REASON, getOffset());
-    }
-
-    @Override
-    public List<Identifier> getIdentifiers()
-    {
-        return Collections.emptyList();
+        if(!isValid()) return "REGISTRATION ACKNOWLEDGE - INVALID OR UNSUPPORTED LENGTH";
+        StringBuilder text = new StringBuilder("REGISTRATION ");
+        if(isSuccessful()) text.append("SUCCESS");
+        else text.append("FAIL").append(mValue == 0 ? " - UNAUTHORIZED DEVICE" : " REASON:" + mValue);
+        if(getRefreshMinutes() != null) text.append(" REFRESH IN:").append(getRefreshMinutes()).append("mins");
+        if(mUnixTime != null) text.append(" SERVER TIME:").append(Instant.ofEpochSecond(mUnixTime));
+        return text.toString();
     }
 }

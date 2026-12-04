@@ -21,37 +21,15 @@ package io.github.dsheirer.module.decode.ip.mototrbo.ars;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
-import java.util.Collections;
 import java.util.List;
 
-/**
- * Unknown ARS Header
- */
+/** Unknown/invalid ARS presentation deliberately excludes payload bytes, which may contain credentials. */
 public class UnknownARSHeader extends ARSHeader
 {
-    /**
-     * Constructs a parser for a header contained within a binary message starting at the offset.
-     *
-     * @param message containing the header
-     * @param offset to the header within the message
-     */
-    public UnknownARSHeader(BinaryMessage message, int offset)
+    public UnknownARSHeader(BinaryMessage message, int offset) { super(message, offset); }
+    @Override public String toString()
     {
-        super(message, offset);
+        return isValid() ? "UNSUPPORTED ARS TYPE:" + getPDUType() : "INVALID ARS MESSAGE LENGTH";
     }
-
-    public String toString()
-    {
-        StringBuilder sb = new StringBuilder();
-        sb.append("*UNKNOWN* ").append(getPDUType());
-        sb.append(" PACKET:").append(getMessage().toHexString());
-
-        return sb.toString();
-    }
-
-    @Override
-    public List<Identifier> getIdentifiers()
-    {
-        return Collections.emptyList();
-    }
+    @Override public List<Identifier> getIdentifiers() { return List.of(); }
 }
