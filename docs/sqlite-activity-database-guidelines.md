@@ -8,19 +8,13 @@ Activity storage uses a bounded queue and background writer. Real-time receiver 
 The database may grow for months on small computers, so storage, background write cost, and query cost are product
 constraints.
 
-## Required Purpose Before Schema Growth
+## Schema growth
 
-Every proposed table, column, index, or retained event type must identify:
-
-1. The concrete runtime or website function and query it serves.
-2. Why an existing summary, hourly bucket, status row, or normalized identity cannot serve that function.
-3. Expected rows per hour and worst-case retained rows at the maximum retention setting.
-4. Expected cardinality and bytes per row, including duplicated text and index cost.
-5. Retention and deletion behavior.
-6. The index-backed access path and a representative `EXPLAIN QUERY PLAN` result.
-
-Do not create speculative tables for possible future analysis. Do not create immutable per-call disposition or audit
-rows when counters in an existing talkgroup, site, frequency, or time bucket answer the product question.
+Add storage for a concrete feature and query, reusing an existing summary/identity where it represents the same fact.
+Explain ownership, retention/deletion and the indexed access path. For high-volume events or indexes, estimate row/byte
+growth and inspect a representative `EXPLAIN QUERY PLAN`; small configuration changes do not require a capacity study.
+Avoid speculative/audit rows when existing counters answer the user question. Clear meanings and migration boundaries
+are governed by [Database Migration Contract](database-migration.md).
 
 ## Prefer Aggregates Over Full Events
 
@@ -68,10 +62,9 @@ rows when counters in an existing talkgroup, site, frequency, or time bucket ans
 - Batch related writes in one transaction and use atomic upserts for counters and summaries.
 - A single observed call/output must increment each intended aggregate once. Patch-group fan-out, retries, or provider
   delivery attempts must not multiply the original-call count.
-- Keep normal runtime paths validation-only for existing schemas. Schema creation belongs to the startup schema routine;
-  supported deployed changes belong exclusively to the bundled Application Migrator. Current-profile upgrades use
-  one adjacent-chain transaction with the selected recovery snapshot and final exact-format validation; external
-  imports retain staged-copy integrity, foreign-key validation, and atomic promotion.
+- Use the migration/upgrade contract in [Database Migration Contract](database-migration.md). The bundled migrator
+  owns existing-schema changes; runtime only validates. Ordinary owned-profile upgrades create no extra recovery copy;
+  retained internal external-source import helpers keep their separate source-preservation safeguards.
 
 ## Website Query Rules
 
@@ -799,25 +792,13 @@ not a latency guarantee. Active relay work prevents topic deletion until its sup
 needed. A trusted provider acceptance may supersede a local cancellation, expiry or failure; an observed open
 remains final. Migration tests preserve populated prior state, check the exact fingerprint, and run SQLite integrity.
 
-## Verification Required
+## Verification
 
-Schema and query changes must include tests that cover:
-
-- the global format bump, expected prior and target format signatures, adjacent migration step, and populated
-  prior-format fixture for every persisted schema or semantic change;
-- schema validation, every registered format-2-or-newer source-to-current route, and Application Migrator behavior;
-- duplicate-event/output suppression and aggregate correctness;
-- radio-system and saved-channel ownership isolation;
-- bounded ranges, pagination, and chart point limits;
-- representative-volume query plans with no unintended full scan of detailed history; and
-- `PRAGMA integrity_check` or `quick_check` after migration tests.
-
-CI must reject persisted-schema fingerprint drift without the matching format bump, migration step, fixture, and
-preservation/reset/drop assertions. See [Database Migration Contract](database-migration.md).
-
-Any exception to these guidelines must document the user-visible purpose and the measured storage/query tradeoff in the
-change that introduces it.
-
+Use existing tests for changed ownership, aggregation/duplicate suppression, bounded queries and actual access paths.
+Check representative query plans when filters/indexes or high-volume reads change. Persisted-format changes follow
+[Database Migration Contract](database-migration.md) for version/step/fixture, preservation and integrity/refusal tests;
+query-only changes do not require repeating every migration route. Preserve CI's schema-drift guard.
+Explain material storage/query tradeoffs and verification gaps with the change rather than adding a parallel framework.
 
 ### Configuration-independent activity ownership (format 63)
 

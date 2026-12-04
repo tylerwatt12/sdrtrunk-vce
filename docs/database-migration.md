@@ -1222,6 +1222,10 @@ at the pre-receiver setup boundary under the same manual-backup policy, without 
 backup. Normal catalog startup validates only. A catalog upgrade failure offers retry or continuation with
 Managed Recordings unavailable, so optional catalog trouble does not prevent ordinary receiving.
 
+Use clear, explicit persisted meanings. Do not repurpose columns, overload NULL/sentinel values, or reconstruct a
+newly missing fact on reads merely to avoid a migration. Prefer appropriately named fields in existing tables when
+that preserves simple queries and supported behavior; add tables/joins only when the relationships justify them.
+
 Every change to persisted DDL or persisted meaning must land with all of the following:
 
 1. The clean current-schema definition.
@@ -1246,6 +1250,10 @@ or conservative space allowance needs a reason tied to the work performed. Capac
 plan and selected contents without scanning history merely to estimate cost; review workspace classification when
 adding a step. Extend existing fixtures to check preservation, rollback/retry and avoidable rewrites; use
 representative measurements for large-history work without adding wall-clock assertions to correctness tests.
+Metadata-only changes must not scan/copy retained history, rebuild unchanged indexes, or count unchanged rows for
+reporting. Keep exact source/target format and physical-layout admission. Use growing-history regressions and SQL/native
+DDL review for those claims; VM counts alone miss native scans. Genuine index creation, backfills or record-layout
+conversions retain their necessary work and an explicit time/space cost.
 
 ## Data Policy
 
