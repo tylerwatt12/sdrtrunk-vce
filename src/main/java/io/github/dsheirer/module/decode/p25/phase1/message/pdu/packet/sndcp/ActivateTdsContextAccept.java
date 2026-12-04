@@ -49,7 +49,7 @@ public class ActivateTdsContextAccept extends SNDCPMessage
     private static final IntField UDPSS = IntField.length4(68);
     private static final IntField MTU = IntField.length4(72);
     private static final IntField UDP_IP_HEADER_COMPRESSION_BITMAP = IntField.length4(76);
-    private static final IntField MDPCO = IntField.length8(80);
+    private static final IntField MDPCO = IntField.length4(84);
     private static final int[] DATA_ACCESS_CONTROL = {88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103};
 
     private Identifier mIPAddress;
@@ -81,6 +81,9 @@ public class ActivateTdsContextAccept extends SNDCPMessage
         sb.append(" STANDBY TIMER:").append(getStandbyTimer().getSeconds()).append("s");
         sb.append(" MTU:").append(getMaximumTransmitUnit().getByteCount());
         sb.append(" AUTHORIZED GROUPS:").append(getDataAccessGroups());
+        sb.append(" INTERFACE:").append(getMDPConfigurationOptions().getLabel());
+        sb.append(" MDPCO:").append(getRawMDPConfigurationOptions());
+        sb.append(" SCAN MODE:").append(isSNDCPScanMode());
         return sb.toString();
     }
 
@@ -210,8 +213,20 @@ public class ActivateTdsContextAccept extends SNDCPMessage
      */
     public MDPConfigurationOption getMDPConfigurationOptions()
     {
-        return MDPConfigurationOption.fromValue(getMessage().getInt(MDPCO));
+        return MDPConfigurationOption.fromValue(getRawMDPConfigurationOptions() & 7);
     }
+
+    /** Raw four-bit MDPCO, excluding its reserved high nibble. TIA-102.BAEB-C 6.2.5, Table 20. */
+    public int getRawMDPConfigurationOptions()
+    {
+        return getMessage().getInt(MDPCO);
+    }
+
+    public boolean isSNDCPScanMode()
+    {
+        return (getRawMDPConfigurationOptions() & 8) != 0;
+    }
+
 
     public List<Identifier> getIdentifiers()
     {

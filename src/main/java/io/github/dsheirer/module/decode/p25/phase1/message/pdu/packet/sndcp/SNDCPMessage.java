@@ -86,7 +86,8 @@ public class SNDCPMessage
      */
     public static PDUType getPDUType(BinaryMessage message, boolean outbound)
     {
-        return PDUType.fromValue(message.getInt(PDU_TYPE), outbound);
+        return message != null && message.size() >= 4 ? PDUType.fromValue(message.getInt(PDU_TYPE), outbound) :
+            (outbound ? PDUType.OUTBOUND_UNKNOWN : PDUType.INBOUND_UNKNOWN);
     }
 
 }

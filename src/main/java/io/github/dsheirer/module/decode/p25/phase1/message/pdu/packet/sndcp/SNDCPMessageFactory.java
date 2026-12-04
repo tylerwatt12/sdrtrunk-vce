@@ -39,7 +39,9 @@ public class SNDCPMessageFactory
             case OUTBOUND_SNDCP_RF_CONFIRMED_DATA:
                 //Note: (un)confirmed data type is processed by the PDUMessageFactory as a packet message
             case INBOUND_SNDCP_RF_CONFIRMED_DATA:
-                //Note: (un)confirmed data type is processed by the PDUMessageFactory as a packet message
+                // Data is normally routed through PacketMessage, but an unexpected control-SAP payload must
+                // remain data/unknown rather than acquiring activation-accept fields through fallthrough.
+                return new SNDCPMessage(binaryMessage, outbound);
             case OUTBOUND_SNDCP_ACTIVATE_TDS_CONTEXT_ACCEPT:
                 return new ActivateTdsContextAccept(binaryMessage, outbound);
             case INBOUND_SNDCP_ACTIVATE_TDS_CONTEXT_REQUEST:

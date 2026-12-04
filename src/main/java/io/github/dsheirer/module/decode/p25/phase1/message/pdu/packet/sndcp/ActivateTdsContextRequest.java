@@ -45,7 +45,7 @@ public class ActivateTdsContextRequest extends SNDCPMessage
     private static final int TCP_IP_HEADER_COMPRESSION = 56;
     private static final IntField TCPSS = IntField.length4(64);
     private static final IntField UDPSS = IntField.length4(68);
-    private static final IntField MDPCO = IntField.length8(72);
+    private static final IntField MDPCO = IntField.length4(76);
 
     private Identifier mIPAddress;
     private List<Identifier> mIdentifiers;
@@ -73,6 +73,9 @@ public class ActivateTdsContextRequest extends SNDCPMessage
         }
 
         sb.append(" NSAPI:").append(getNSAPI());
+        sb.append(" INTERFACE:").append(getMDPConfigurationOptions().getLabel());
+        sb.append(" MDPCO:").append(getRawMDPConfigurationOptions());
+        sb.append(" SCAN MODE:").append(isSNDCPScanMode());
 
         return sb.toString();
     }
@@ -179,8 +182,20 @@ public class ActivateTdsContextRequest extends SNDCPMessage
      */
     public MDPConfigurationOption getMDPConfigurationOptions()
     {
-        return MDPConfigurationOption.fromValue(getMessage().getInt(MDPCO));
+        return MDPConfigurationOption.fromValue(getRawMDPConfigurationOptions() & 7);
     }
+
+    /** Raw four-bit MDPCO, excluding its reserved high nibble. TIA-102.BAEB-C 6.2.5, Table 20. */
+    public int getRawMDPConfigurationOptions()
+    {
+        return getMessage().getInt(MDPCO);
+    }
+
+    public boolean isSNDCPScanMode()
+    {
+        return (getRawMDPConfigurationOptions() & 8) != 0;
+    }
+
 
     public List<Identifier> getIdentifiers()
     {
