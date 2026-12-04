@@ -1786,6 +1786,13 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
      */
     public AudioActivityCallEvent processP1TrafficCurrentUser(long frequency, Identifier identifier, long timestamp)
     {
+        return processP1TrafficCurrentUser(frequency, identifier, timestamp, null, timestamp);
+    }
+
+    /** Applies source-less metadata only to the exact current user that supplied its fragments. */
+    public AudioActivityCallEvent processP1TrafficCurrentUser(long frequency, Identifier identifier, long timestamp,
+                                                            RadioIdentifier expectedSource, long firstFragmentTimestampMs)
+    {
         mLock.lock();
 
         try
@@ -1801,6 +1808,14 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
 
             if(tracker != null)
             {
+                if(expectedSource != null)
+                {
+                    if(tracker.getEvent().getTimeStart() > firstFragmentTimestampMs) return null;
+                    var expected = ResolvedRadioIdentity.from(expectedSource);
+                    var accepted = tracker.getEvent().getIdentifierCollection().getFromIdentifier() instanceof RadioIdentifier radio ?
+                        ResolvedRadioIdentity.from(radio) : null;
+                    if(expected == null || accepted == null || !expected.matchesWithinScope(accepted)) return null;
+                }
                 tracker.addIdentifierIfMissing(identifier);
 
                 //Add the encryption key to the call event details.

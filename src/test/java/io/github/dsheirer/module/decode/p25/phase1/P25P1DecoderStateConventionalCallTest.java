@@ -521,6 +521,50 @@ class P25P1DecoderStateConventionalCallTest
     }
 
     @Test
+    void harrisGpsCannotBridgeANewCallFromTheSameRadio()
+    {
+        try(Pipeline pipeline = new Pipeline())
+        {
+            pipeline.receive(header(1_000L));
+            pipeline.receive(voice(1_180L, 101));
+            var a = (LCHarrisTalkerGPSBlock1)P25P1HarrisGpsLifecycleTest.word(42, true);
+            var b = (LCHarrisTalkerGPSBlock2)P25P1HarrisGpsLifecycleTest.word(43, false);
+            MutableIdentifierCollection next = new MutableIdentifierCollection();
+            next.update(APCO25RadioIdentifier.createFrom(101));next.update(APCO25Talkgroup.create(1202));
+            pipeline.manager.processP1TrafficCurrentUser(851_012_500L,new StandardChannel(851_012_500L),
+                DecodeEventType.CALL_GROUP,VoiceServiceOptions.createUnencrypted(),next,1_400L,null);
+            List<IDecodeEvent> events = new CopyOnWriteArrayList<>();
+            List<IDecodeEvent> callUpdates = new CopyOnWriteArrayList<>();
+            pipeline.state.addDecodeEventListener(events::add);
+            pipeline.manager.addDecodeEventListener(callUpdates::add);
+            pipeline.receive(LCHarrisTalkerGPSComplete.create(a,b,1_500L,APCO25RadioIdentifier.createFrom(101),1_300L));
+            assertTrue(events.stream().noneMatch(event -> event.getEventType() == DecodeEventType.GPS));
+            assertTrue(callUpdates.isEmpty(), "First fragment from the previous call cannot modify a newer call");
+        }
+    }
+
+    @Test
+    void harrisGpsCannotModifyADifferentAcceptedCaller()
+    {
+        try(Pipeline pipeline = new Pipeline())
+        {
+            pipeline.receive(header(1_000L));
+            pipeline.receive(voice(1_180L, 101));
+            List<IDecodeEvent> events = new CopyOnWriteArrayList<>();
+            List<IDecodeEvent> callUpdates = new CopyOnWriteArrayList<>();
+            pipeline.state.addDecodeEventListener(events::add);
+            pipeline.manager.addDecodeEventListener(callUpdates::add);
+            var a = (LCHarrisTalkerGPSBlock1)P25P1HarrisGpsLifecycleTest.word(42, true);
+            var b = (LCHarrisTalkerGPSBlock2)P25P1HarrisGpsLifecycleTest.word(43, false);
+            pipeline.receive(LCHarrisTalkerGPSComplete.create(a, b, 1_450L, APCO25RadioIdentifier.createFrom(202)));
+            assertTrue(events.stream().noneMatch(event -> event.getEventType() == DecodeEventType.GPS));
+            assertTrue(callUpdates.isEmpty(), "Rejected location cannot mutate/broadcast the accepted call");
+            pipeline.receive(LCHarrisTalkerGPSComplete.create(a, b, 1_460L, APCO25RadioIdentifier.createFrom(101)));
+            assertEquals(1, events.stream().filter(event -> event.getEventType() == DecodeEventType.GPS).count());
+        }
+    }
+
+    @Test
     void gpsUsesAcceptedCallSourceAndPreservesItsParsedLocation()
     {
         for(boolean harris: List.of(false, true))
@@ -539,8 +583,8 @@ class P25P1DecoderStateConventionalCallTest
                 if(harris)
                 {
                     gps = LCHarrisTalkerGPSComplete.create(
-                        new LCHarrisTalkerGPSBlock1(new CorrectedBinaryMessage(72)),
-                        new LCHarrisTalkerGPSBlock2(new CorrectedBinaryMessage(72)), 1_450L);
+                        new LCHarrisTalkerGPSBlock1(CorrectedBinaryMessage.loadHex("2AA404D28C2809C4A2")),
+                        new LCHarrisTalkerGPSBlock2(CorrectedBinaryMessage.loadHex("2BA450001000000015")), 1_450L);
                 }
                 else
                 {

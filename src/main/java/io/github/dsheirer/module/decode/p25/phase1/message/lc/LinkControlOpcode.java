@@ -109,6 +109,8 @@ public enum LinkControlOpcode
     L3HARRIS_RETURN_TO_CONTROL_CHANNEL("UNKNOWN OPCODE 10", 10),
     L3HARRIS_TALKER_GPS_BLOCK1("TALKER GPS 1/2", 42),
     L3HARRIS_TALKER_GPS_BLOCK2("TALKER GPS 2/2", 43),
+    L3HARRIS_TALKER_GPS_BLOCK1_EVEN("TALKER GPS 1/2 EVEN", 44),
+    L3HARRIS_TALKER_GPS_BLOCK2_EVEN("TALKER GPS 2/2 EVEN", 45),
     L3HARRIS_TALKER_GPS_COMPLETE("TALKER GPS", -2),
     L3HARRIS_TALKER_ALIAS_BLOCK_1("TALKER ALIAS BLOCK 1", 50),
     L3HARRIS_TALKER_ALIAS_BLOCK_2("TALKER ALIAS BLOCK 2", 51),
@@ -158,6 +160,7 @@ public enum LinkControlOpcode
      */
     public static final Set<LinkControlOpcode> L3HARRIS_OPCODES = Set.copyOf(EnumSet.of(
             L3HARRIS_RETURN_TO_CONTROL_CHANNEL, L3HARRIS_TALKER_GPS_BLOCK1, L3HARRIS_TALKER_GPS_BLOCK2,
+            L3HARRIS_TALKER_GPS_BLOCK1_EVEN, L3HARRIS_TALKER_GPS_BLOCK2_EVEN,
             L3HARRIS_TALKER_ALIAS_BLOCK_1, L3HARRIS_TALKER_ALIAS_BLOCK_2, L3HARRIS_TALKER_ALIAS_BLOCK_3,
             L3HARRIS_TALKER_ALIAS_BLOCK_4, L3HARRIS_UNKNOWN));
 
@@ -231,6 +234,10 @@ public enum LinkControlOpcode
                         return L3HARRIS_TALKER_GPS_BLOCK1;
                     case 43:
                         return L3HARRIS_TALKER_GPS_BLOCK2;
+                    case 44:
+                        return L3HARRIS_TALKER_GPS_BLOCK1_EVEN;
+                    case 45:
+                        return L3HARRIS_TALKER_GPS_BLOCK2_EVEN;
                     case 50:
                         return L3HARRIS_TALKER_ALIAS_BLOCK_1;
                     case 51:

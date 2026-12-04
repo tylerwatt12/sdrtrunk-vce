@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harr
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.module.decode.event.LocationDetails;
 
 /**
  * Utility class to parse L3Harris GPS data from P25 Phase 1 and Phase 2 messages.
@@ -51,6 +52,100 @@ public class L3HarrisGPS
 
     //This may not be accurate.
     private static final IntField HEADING = IntField.range(95, 103);
+
+    /**
+     * Verified assembled MFIDA4 FDMA Part A/B payload. TIA-102.AABF-D-1 (December 2023),
+     * sections 7.3.35-7.3.36: coordinates use ten-thousandths of minutes, time is 17 bits,
+     * and Part B's final octet carries T/emergency/quality/satellite count.
+     * The existing Phase 2 interpretation below remains separate until its container is qualified.
+     */
+    public static Report parsePhase1(CorrectedBinaryMessage message)
+    {
+        if(message == null || message.size() != 112)
+        {
+            throw new IllegalArgumentException("MFIDA4 GPS requires the complete 14-byte payload");
+        }
+        boolean coordinatesValid = validCoordinate(message, LAT_DEGREES, LAT_MINUTES, LAT_MINUTES_FRACTIONAL, 90) &&
+            validCoordinate(message, LONG_DEGREES, LONG_MINUTES, LONG_MINUTES_FRACTIONAL, 180);
+        int seconds = (message.get(104) ? 0x10000 : 0) | message.getInt(GPS_TIME);
+        LocationDetails.TimeStatus timeStatus = seconds == 0x1FFFF ? LocationDetails.TimeStatus.UNKNOWN :
+            seconds >= 86400 ? LocationDetails.TimeStatus.INVALID : LocationDetails.TimeStatus.VALID;
+        int heading = (message.getInt(IntField.range(100, 103)) << 8) |
+            message.getInt(IntField.range(80, 87));
+        int velocity = (message.getInt(IntField.range(96, 99)) << 8) |
+            message.getInt(IntField.range(88, 95));
+        return new Report(coordinatesValid ? parseLatitude(message, 0) : null,
+            coordinatesValid ? parseLongitude(message, 0) : null,
+            LocationDetails.FixQuality.values()[message.getInt(IntField.range(106, 107))], timeStatus,
+            timeStatus == LocationDetails.TimeStatus.VALID ? seconds : null,
+            heading < 3600 ? heading / 10.0 : null, velocity / 10.0,
+            message.getInt(IntField.range(108, 111)), message.get(105));
+    }
+
+    private static boolean validCoordinate(CorrectedBinaryMessage message, IntField degrees, IntField minutes,
+                                           IntField fraction, int maximum)
+    {
+        int d = message.getInt(degrees);
+        int m = message.getInt(minutes);
+        int f = message.getInt(fraction);
+        return d <= maximum && m < 60 && f < 10000 && (d < maximum || m == 0 && f == 0);
+    }
+
+    public record Report(Double latitude, Double longitude, LocationDetails.FixQuality quality,
+                         LocationDetails.TimeStatus timeStatus, Integer secondsSinceMidnight,
+                         Double headingDegrees, double speedKnots, int satellites, boolean emergency)
+    {
+        public boolean coordinatesValid() { return latitude != null && longitude != null; }
+        public boolean hasFix() { return coordinatesValid() && quality.hasFix(); }
+
+        public LocationDetails details(long receivedTimestampMs)
+        {
+            return details(receivedTimestampMs, false);
+        }
+
+        /** The caller must independently establish the original capture date before requesting date inference. */
+        public LocationDetails details(long receivedTimestampMs, boolean trustedCaptureDate)
+        {
+            Long inferred = null;
+            if(trustedCaptureDate && secondsSinceMidnight != null && receivedTimestampMs > 0)
+            {
+                //Nearest UTC day is a date inference, never a received absolute fix timestamp or freshness policy.
+                long dayMs = 86400000L;
+                long candidate = Math.floorDiv(receivedTimestampMs, dayMs) * dayMs + secondsSinceMidnight * 1000L;
+                long difference = candidate - receivedTimestampMs;
+                if(difference > dayMs / 2) candidate -= dayMs;
+                else if(difference < -dayMs / 2) candidate += dayMs;
+                inferred = candidate;
+            }
+            return new LocationDetails(quality, timeStatus, secondsSinceMidnight, inferred,
+                receivedTimestampMs, inferred != null);
+        }
+
+        public String eventDescription()
+        {
+            if(secondsSinceMidnight == null)
+                return statusDescription() + "; fix time " + (timeStatus == LocationDetails.TimeStatus.UNKNOWN ? "unknown" : "invalid");
+            int hours = secondsSinceMidnight / 3600;
+            int minutes = secondsSinceMidnight / 60 % 60;
+            int seconds = secondsSinceMidnight % 60;
+            return statusDescription() + "; fix time " + twoDigits(hours) + ":" + twoDigits(minutes) + ":" +
+                twoDigits(seconds) + " UTC (date unknown)";
+        }
+
+        private static String twoDigits(int value) { return value < 10 ? "0" + value : Integer.toString(value); }
+
+        public String statusDescription()
+        {
+            if(!coordinatesValid()) return "L3Harris GPS: invalid coordinates";
+            return switch(quality)
+            {
+                case NO_FIX -> "L3Harris GPS: no fix (last-known coordinates)";
+                case UNAVAILABLE -> "L3Harris GPS: unavailable";
+                case GPS_FIX -> "L3Harris GPS: GPS fix";
+                case DIFFERENTIAL_FIX -> "L3Harris GPS: differential fix";
+            };
+        }
+    }
 
     /**
      * Parses the latitude value from the message

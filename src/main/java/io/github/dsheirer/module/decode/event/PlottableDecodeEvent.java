@@ -29,6 +29,7 @@ public class PlottableDecodeEvent extends DecodeEvent
     private GeoPosition mGeoPosition;
     private double mHeading;
     private double mSpeed;
+    private LocationDetails mLocationDetails;
 
     public PlottableDecodeEvent(DecodeEventType decodeEventType, long start)
     {
@@ -68,8 +69,19 @@ public class PlottableDecodeEvent extends DecodeEvent
      */
     public boolean isValidLocation()
     {
+        if(mLocationDetails != null)
+        {
+            return mLocationDetails.quality().hasFix() && mGeoPosition != null &&
+                Double.isFinite(mGeoPosition.getLatitude()) && Double.isFinite(mGeoPosition.getLongitude()) &&
+                Math.abs(mGeoPosition.getLatitude()) <= 90 && Math.abs(mGeoPosition.getLongitude()) <= 180;
+        }
         return mGeoPosition != null &&
                 ((Math.abs(mGeoPosition.getLatitude()) > 0.01) || (Math.abs(mGeoPosition.getLongitude()) > 0.01));
+    }
+
+    public LocationDetails getLocationDetails()
+    {
+        return mLocationDetails;
     }
 
     /**
@@ -120,6 +132,7 @@ public class PlottableDecodeEvent extends DecodeEvent
         private GeoPosition mGeoPosition;
         private double mHeading;
         private double mSpeed;
+        private LocationDetails mLocationDetails;
 
         /**
          * Constructs a builder instance with the specified start time in milliseconds
@@ -221,6 +234,12 @@ public class PlottableDecodeEvent extends DecodeEvent
         /**
          * Builds the decode event
          */
+        public PlottableDecodeEventBuilder locationDetails(LocationDetails details)
+        {
+            mLocationDetails = details;
+            return this;
+        }
+
         public PlottableDecodeEvent build()
         {
             PlottableDecodeEvent decodeEvent = new PlottableDecodeEvent(mDecodeEventType, mTimeStart);
@@ -230,6 +249,7 @@ public class PlottableDecodeEvent extends DecodeEvent
             decodeEvent.setIdentifierCollection(mIdentifierCollection);
             decodeEvent.setProtocol(mProtocol);
             decodeEvent.setLocation(mGeoPosition);
+            decodeEvent.mLocationDetails = mLocationDetails;
             decodeEvent.setHeading(mHeading);
             decodeEvent.setSpeed(mSpeed);
             return decodeEvent;

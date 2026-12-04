@@ -21,7 +21,9 @@ package io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.event.LocationDetails;
 import io.github.dsheirer.message.TimeslotMessage;
 import io.github.dsheirer.module.decode.dmr.identifier.P25Location;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlOpcode;
@@ -29,11 +31,11 @@ import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlWord;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisGPS;
 import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import io.github.dsheirer.protocol.Protocol;
-import java.text.DecimalFormat;
-import java.text.SimpleDateFormat;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.TimeZone;
 import org.jdesktop.swingx.mapviewer.GeoPosition;
 
 /**
@@ -41,22 +43,27 @@ import org.jdesktop.swingx.mapviewer.GeoPosition;
  */
 public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessage
 {
-    private static final DecimalFormat GPS_FORMAT = new DecimalFormat("0.000000");
-    private final SimpleDateFormat mSimpleDateFormat = new SimpleDateFormat("HH:mm:ss");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT);
     private P25Location mLocation;
     private GeoPosition mGeoPosition;
     private List<Identifier> mIdentifiers;
     private long mTimestamp;
+    private final L3HarrisGPS.Report mReport;
+    private final RadioIdentifier mSourceRadio;
+    private final long mFirstFragmentTimestampMs;
 
     /**
      * Constructs a Link Control Word from the binary message sequence.
      * @param message constructed from block 1 and block 2 fragments
      */
-    private LCHarrisTalkerGPSComplete(CorrectedBinaryMessage message, long timestamp)
+    private LCHarrisTalkerGPSComplete(CorrectedBinaryMessage message, long timestamp, RadioIdentifier sourceRadio,
+                                     long firstFragmentTimestampMs)
     {
         super(message);
-        mSimpleDateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
         mTimestamp = timestamp;
+        mSourceRadio = sourceRadio;
+        mFirstFragmentTimestampMs = firstFragmentTimestampMs;
+        mReport = L3HarrisGPS.parsePhase1(message);
     }
 
     @Override
@@ -87,10 +94,28 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
     public static LCHarrisTalkerGPSComplete create(LCHarrisTalkerGPSBlock1 block1, LCHarrisTalkerGPSBlock2 block2,
                                                    long timestamp)
     {
+        return create(block1, block2, timestamp, null);
+    }
+
+    public static LCHarrisTalkerGPSComplete create(LCHarrisTalkerGPSBlock1 block1, LCHarrisTalkerGPSBlock2 block2,
+                                                   long timestamp, RadioIdentifier sourceRadio)
+    {
+        return create(block1, block2, timestamp, sourceRadio, timestamp);
+    }
+
+    public static LCHarrisTalkerGPSComplete create(LCHarrisTalkerGPSBlock1 block1, LCHarrisTalkerGPSBlock2 block2,
+                                                   long timestamp, RadioIdentifier sourceRadio, long firstFragmentTimestampMs)
+    {
+        if(block1 == null || block2 == null || block1.getMessage().size() != 72 || block2.getMessage().size() != 72)
+            throw new IllegalArgumentException("Harris GPS requires two complete link-control words");
         CorrectedBinaryMessage cbm = new CorrectedBinaryMessage(112);
         cbm.load(0, block1.getMessage().getSubMessage(16, 72));
         cbm.load(56, block2.getMessage().getSubMessage(16, 72));
-        return new LCHarrisTalkerGPSComplete(cbm, timestamp);
+        LCHarrisTalkerGPSComplete complete = new LCHarrisTalkerGPSComplete(cbm, timestamp, sourceRadio, firstFragmentTimestampMs);
+        complete.setValid(block1.isValid() && block2.isValid() && !block1.isEncrypted() && !block2.isEncrypted() &&
+            (block1.getOpcodeNumber() == 42 || block1.getOpcodeNumber() == 44) &&
+            block2.getOpcodeNumber() == block1.getOpcodeNumber() + 1);
+        return complete;
     }
 
     /**
@@ -99,12 +124,19 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
     public String toString()
     {
         StringBuilder sb = new StringBuilder();
-        sb.append("L3HARRIS TALKER GPS ");
-        GeoPosition geo = getGeoPosition();
-        sb.append(GPS_FORMAT.format(geo.getLatitude())).append(" ").append(GPS_FORMAT.format(geo.getLongitude()));
-        sb.append(" HEADING:").append(getHeading());
-        sb.append(" TIME:").append(mSimpleDateFormat.format(getTimestampMs()));
-        sb.append(" UTC MSG:").append(getMessage().toHexString());
+        sb.append(mReport.statusDescription());
+        if(mReport.coordinatesValid())
+        {
+            sb.append(String.format(Locale.ROOT, " %.6f %.6f", mReport.latitude(), mReport.longitude()));
+        }
+        if(mReport.headingDegrees() != null) sb.append(" HEADING:").append(mReport.headingDegrees());
+        sb.append(" TIME:");
+        if(mReport.secondsSinceMidnight() != null)
+            sb.append(TIME_FORMAT.format(LocalTime.ofSecondOfDay(mReport.secondsSinceMidnight()))).append(" UTC");
+        else sb.append(mReport.timeStatus() == LocationDetails.TimeStatus.UNKNOWN ? "unknown" : "invalid");
+        sb.append(" SATELLITES:").append(mReport.satellites());
+        if(mReport.emergency()) sb.append(" EMERGENCY");
+        sb.append(" MSG:").append(getMessage().toHexString());
         return sb.toString();
     }
 
@@ -132,7 +164,7 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
      */
     public int getHeading()
     {
-        return L3HarrisGPS.parseHeading(getMessage(), 0);
+        return mReport.headingDegrees() != null ? mReport.headingDegrees().intValue() : -1;
     }
 
     /**
@@ -141,7 +173,7 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
      */
     public long getTimestampMs()
     {
-        return L3HarrisGPS.parseTimestamp(getMessage(), 0);
+        return mReport.secondsSinceMidnight() != null ? mReport.secondsSinceMidnight() * 1000L : -1;
     }
 
     /**
@@ -150,7 +182,7 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
      */
     public P25Location getLocation()
     {
-        if(mLocation == null)
+        if(mLocation == null && mReport.hasFix())
         {
             GeoPosition geoPosition = getGeoPosition();
             mLocation = P25Location.createFrom(geoPosition.getLatitude(), geoPosition.getLongitude());
@@ -165,14 +197,21 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
      */
     public GeoPosition getGeoPosition()
     {
-        if(mGeoPosition == null)
+        if(mGeoPosition == null && mReport.coordinatesValid())
         {
-            mGeoPosition = new GeoPosition(L3HarrisGPS.parseLatitude(getMessage(), 0),
-                L3HarrisGPS.parseLongitude(getMessage(), 0));
+            mGeoPosition = new GeoPosition(mReport.latitude(), mReport.longitude());
         }
 
         return mGeoPosition;
     }
+
+    public long getFirstFragmentTimestampMs() { return mFirstFragmentTimestampMs; }
+
+    public RadioIdentifier getSourceRadio() { return mSourceRadio; }
+
+    public L3HarrisGPS.Report getReport() { return mReport; }
+
+    public LocationDetails getLocationDetails() { return mReport.details(mTimestamp); }
 
     @Override
     public List<Identifier> getIdentifiers()
@@ -180,7 +219,7 @@ public class LCHarrisTalkerGPSComplete extends LinkControlWord implements IMessa
         if(mIdentifiers == null)
         {
             mIdentifiers = new ArrayList<>();
-            mIdentifiers.add(getLocation());
+            if(getLocation() != null) mIdentifiers.add(getLocation());
         }
 
         return mIdentifiers;

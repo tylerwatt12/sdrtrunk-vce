@@ -95,6 +95,8 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
     private LDU2Message mHeldLDU2Message;
     private LCHarrisTalkerGPSBlock1 mHeldHarrisGPSBlock1;
     private long mHeldHarrisGPSBlock1Timestamp;
+    private Identifier mHarrisGpsTarget;
+    private RadioIdentifier mHarrisGpsSource;
 
     /**
      * Motorola talker alias assembler for link control header and data blocks.
@@ -207,6 +209,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
             }
         }
 
+        if(!message.isValid()) clearHarrisGps();
         if(message.isValid())
         {
             if(message instanceof P25P1Message p25 && p25.getNAC().getValue() instanceof Integer nac &&
@@ -216,6 +219,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
                 mHarrisTalkerAliasAssembler.reset();
                 mHarrisTalkerAliasSource = null;
                 mHarrisTalkerAliasNac = nac;
+                clearHarrisGpsContext();
             }
             if(message instanceof TDUMessage || message instanceof HDUMessage)
             {
@@ -224,6 +228,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
                 mMotorolaTalkerAliasAssembler.reset();
                 mHarrisTalkerAliasAssembler.reset();
                 mHarrisTalkerAliasSource = null;
+                clearHarrisGpsContext();
             }
             //Reassemble extended source link control messages.
             if(message instanceof LDU1Message ldu1)
@@ -237,6 +242,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
                     mMotorolaTalkerAliasAssembler.reset();
                     mHarrisTalkerAliasAssembler.reset();
                     mHarrisTalkerAliasSource = null;
+                    clearHarrisGpsContext();
                 }
 
                 switch(lcw)
@@ -275,25 +281,41 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
                 if(!dispatch(harrisTalkerAliasComplete)) return;
                 if(motorolaTalkerAliasComplete && !dispatch(mMotorolaTalkerAliasAssembler.assemble())) return;
 
-                //Process Harris Talker GPS messages
-                if(lcw instanceof LCHarrisTalkerGPSBlock1 block1)
+                //GPS fragments borrow only the current admitted source anchor, never coordinate bytes.
+                if(mHeldHarrisGPSBlock1 != null && (ldu1.getTimestamp() < mHeldHarrisGPSBlock1Timestamp ||
+                    ldu1.getTimestamp() - mHeldHarrisGPSBlock1Timestamp >= 2000)) clearHarrisGps();
+                if((lcw instanceof LCHarrisTalkerGPSBlock1 || lcw instanceof LCHarrisTalkerGPSBlock2) &&
+                    lcw.getMessage().size() != 72) clearHarrisGps();
+                else if(lcw.isValid() && !lcw.isEncrypted() && mHarrisGpsSource != null)
                 {
-                    mHeldHarrisGPSBlock1 = block1;
-                    mHeldHarrisGPSBlock1Timestamp = ldu1.getTimestamp();
-                }
-                else if(lcw instanceof LCHarrisTalkerGPSBlock2 block2 && mHeldHarrisGPSBlock1 != null)
-                {
-                    //Ensure block 1 and block 2 are within 2 seconds of each other
-                    if(Math.abs(ldu1.getTimestamp() - mHeldHarrisGPSBlock1Timestamp) < 2000)
+                    if(lcw instanceof LCHarrisTalkerGPSBlock1 block1)
                     {
-                        LCHarrisTalkerGPSComplete gps = LCHarrisTalkerGPSComplete.create(mHeldHarrisGPSBlock1, block2,
-                                ldu1.getTimestamp());
-                        dispatch(gps);
+                        if(mHeldHarrisGPSBlock1 == null)
+                        {
+                            mHeldHarrisGPSBlock1 = block1;
+                            mHeldHarrisGPSBlock1Timestamp = ldu1.getTimestamp();
+                        }
+                        else if(block1.getOpcodeNumber() != mHeldHarrisGPSBlock1.getOpcodeNumber() ||
+                            !block1.getMessage().equals(mHeldHarrisGPSBlock1.getMessage()))
+                        {
+                            //Competing first parts make the following second part ambiguous.
+                            clearHarrisGps();
+                        }
+                        //An identical repeat does not refresh the two-second assembly lifetime.
                     }
-
-                    mHeldHarrisGPSBlock1 = null;
-                    mHeldHarrisGPSBlock1Timestamp = 0;
+                    else if(lcw instanceof LCHarrisTalkerGPSBlock2 block2 && mHeldHarrisGPSBlock1 != null)
+                    {
+                        if(block2.getOpcodeNumber() == mHeldHarrisGPSBlock1.getOpcodeNumber() + 1)
+                        {
+                            LCHarrisTalkerGPSComplete gps = LCHarrisTalkerGPSComplete.create(mHeldHarrisGPSBlock1,
+                                block2, ldu1.getTimestamp(), mHarrisGpsSource, mHeldHarrisGPSBlock1Timestamp);
+                            clearHarrisGps();
+                            if(!dispatch(gps)) return;
+                        }
+                        else clearHarrisGps();
+                    }
                 }
+
             }
             else if(message instanceof LDU2Message ldu2)
             {
@@ -319,6 +341,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
                 //Clear before an extended terminator can be held awaiting its source extension.
                 mHarrisTalkerAliasAssembler.reset();
                 mHarrisTalkerAliasSource = null;
+                clearHarrisGpsContext();
                 boolean motorolaTalkerAliasComplete = false;
 
                 if(lcw instanceof IExtendedSourceMessage esm)
@@ -421,6 +444,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
             if(message.isValid() && !lcw.isEncrypted())
             {
                 observeHarrisTalkerAliasSource(lcw);
+                observeHarrisGpsSource(lcw);
             }
             processForFrequencyBands(lcw);
         }
@@ -496,12 +520,55 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
         mHeldHDUMessage = null;
         mHeldLDU1Message = null;
         mHeldLDU2Message = null;
-        mHeldHarrisGPSBlock1 = null;
-        mHeldHarrisGPSBlock1Timestamp = 0;
+        clearHarrisGpsContext();
         mMotorolaTalkerAliasAssembler.reset();
         mHarrisTalkerAliasAssembler.reset();
         mHarrisTalkerAliasSource = null;
         mHarrisTalkerAliasNac = -1;
+    }
+
+    /** Only current-user voice LCs may establish GPS ownership; signaling endpoints are not talkers. */
+    private void observeHarrisGpsSource(LinkControlWord lcw)
+    {
+        switch(lcw.getOpcode())
+        {
+            case GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+                TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
+                UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED -> { }
+            default -> { return; }
+        }
+        RadioIdentifier source = null;
+        Identifier target = null;
+        for(Identifier identifier: lcw.getIdentifiers())
+        {
+            if(identifier instanceof RadioIdentifier radio && radio.getRole() == Role.FROM && radio.isValid())
+                source = radio;
+            else if(identifier.getRole() == Role.TO) target = identifier;
+        }
+        var previous = ResolvedRadioIdentity.from(mHarrisGpsSource);
+        var next = ResolvedRadioIdentity.from(source);
+        if(next == null)
+        {
+            clearHarrisGpsContext();
+            return;
+        }
+        if(previous == null || !previous.matchesWithinScope(next) ||
+            !java.util.Objects.equals(mHarrisGpsTarget, target)) clearHarrisGps();
+        mHarrisGpsSource = source;
+        mHarrisGpsTarget = target;
+    }
+
+    private void clearHarrisGpsContext()
+    {
+        clearHarrisGps();
+        mHarrisGpsSource = null;
+        mHarrisGpsTarget = null;
+    }
+
+    private void clearHarrisGps()
+    {
+        mHeldHarrisGPSBlock1 = null;
+        mHeldHarrisGPSBlock1Timestamp = 0;
     }
 
     /**

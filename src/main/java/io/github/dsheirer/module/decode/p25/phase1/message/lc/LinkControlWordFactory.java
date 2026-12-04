@@ -169,9 +169,9 @@ public class LinkControlWordFactory
 
             case L3HARRIS_RETURN_TO_CONTROL_CHANNEL:
                 return new LCHarrisReturnToControlChannel(message);
-            case L3HARRIS_TALKER_GPS_BLOCK1:
+            case L3HARRIS_TALKER_GPS_BLOCK1, L3HARRIS_TALKER_GPS_BLOCK1_EVEN:
                 return new LCHarrisTalkerGPSBlock1(message);
-            case L3HARRIS_TALKER_GPS_BLOCK2:
+            case L3HARRIS_TALKER_GPS_BLOCK2, L3HARRIS_TALKER_GPS_BLOCK2_EVEN:
                 return new LCHarrisTalkerGPSBlock2(message);
             case L3HARRIS_TALKER_ALIAS_BLOCK_1:
                 return new LCHarrisTalkerAliasBlock1(message);

@@ -62,6 +62,7 @@ import io.github.dsheirer.module.decode.ip.cellocator.MCGPPacket;
 import io.github.dsheirer.module.decode.ip.icmp.ICMPPacket;
 import io.github.dsheirer.module.decode.ip.ipv4.IPV4Packet;
 import io.github.dsheirer.module.decode.ip.mototrbo.ars.ARSPacket;
+import io.github.dsheirer.module.decode.ip.mototrbo.tms.TMSPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.lrrp.LRRPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
@@ -1460,6 +1461,15 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                             broadcast(cellocatorEvent);
                             break;
                         }
+                        case TMSPacket tmsPacket:
+                        {
+                            MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(),
+                                message.getTimestamp());
+                            broadcast(P25DecodeEvent.builder(tmsPacket.getEventType(), message.getTimestamp())
+                                .channel(getCurrentChannel()).identifiers(mic)
+                                .details(tmsPacket + " " + ipv4.getHeader()).build());
+                            break;
+                        }
                         case LRRPPacket lrrpPacket:
                         {
                             MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
@@ -2621,9 +2631,21 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 }
                 break;
             case L3HARRIS_TALKER_GPS_COMPLETE:
-                if(lcw instanceof LCHarrisTalkerGPSComplete gps)
+                if(lcw instanceof LCHarrisTalkerGPSComplete gps && gps.isValid())
                 {
-                    broadcastTrafficGPS(gps.getLocation(), gps.getGeoPosition(), timestamp);
+                    var binding = mTrafficChannelManager.processP1TrafficCurrentUser(getCurrentFrequency(),
+                        gps.getLocation(), timestamp, gps.getSourceRadio(), gps.getFirstFragmentTimestampMs());
+                    if(gps.getSourceRadio() != null && binding == null) return;
+                    var identifiers = AudioActivityCallEvent.projectAcceptedSource(binding, getIdentifierCollection());
+                    if(gps.getLocation() != null) identifiers.update(gps.getLocation());
+                    var report = gps.getReport();
+                    var builder = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, timestamp)
+                        .location(gps.getGeoPosition()).locationDetails(gps.getLocationDetails())
+                        .channel(getCurrentChannel()).details(report.eventDescription()).end(timestamp)
+                        .protocol(Protocol.APCO25).identifiers(identifiers);
+                    if(report.headingDegrees() != null) builder.heading(report.headingDegrees());
+                    builder.speed(report.speedKnots() * 1.852);
+                    broadcast(builder.build());
                 }
                 break;
             default:
