@@ -71,17 +71,18 @@ public class TMSHeader extends Header
             {
                 if(at < bytes) mFirstExtension = octet(at);
                 if(at + 1 < bytes) mSecondExtension = octet(at + 1);
-                // Bit6 of the first extension and encodings other than 4 remain unresolved.
-                if(at + 2 > bytes || (octet(at) & 0xC0) != 0x80 || (octet(at + 1) & 0x9F) != 4) return;
+                // APX Public 1.0 sections 6.3-6.4: extension-1 bit6 requests a read receipt.
+                // The extension-2 high bit is ignored; only encoding4 is interpreted.
+                if(at + 2 > bytes || (octet(at) & 0x80) == 0 || (octet(at + 1) & 0x1F) != 4) return;
                 sequence = (octet(at) & 31) | (octet(at + 1) & 0x60);
                 at += 2;
                 text = utf16(at, bytes);
                 type = TMSPacket.Type.TEXT;
             }
-            else if((control & 0x3F) == 0x3F)
+            else if((control & 0x1F) == 0x1F || control == 0xF1)
             {
-                type = (control & 0x40) == 0 ? TMSPacket.Type.ACKNOWLEDGEMENT :
-                    TMSPacket.Type.NEGATIVE_ACKNOWLEDGEMENT;
+                type = control == 0xF1 ? TMSPacket.Type.READ_RECEIPT :
+                    (control & 0x40) == 0 ? TMSPacket.Type.ACKNOWLEDGEMENT : TMSPacket.Type.NEGATIVE_ACKNOWLEDGEMENT;
                 if((control & 0x80) != 0)
                 {
                     if(at >= bytes || (octet(at) & 0x60) != 0) return;
@@ -96,6 +97,10 @@ public class TMSHeader extends Header
                     }
                 }
                 if(at != bytes) return;
+            }
+            else if(control == 0x10 && at == bytes)
+            {
+                type = TMSPacket.Type.SERVICE_ADVERTISEMENT;
             }
             else return;
             mAddress = address;
@@ -115,6 +120,7 @@ public class TMSHeader extends Header
     public int getControlByte() { return mControlByte; }
     public Integer getFirstExtensionByte() { return mFirstExtension; }
     public Integer getSecondExtensionByte() { return mSecondExtension; }
+    public boolean isReadReceiptRequested() { return mType == TMSPacket.Type.TEXT && mFirstExtension != null && (mFirstExtension & 0x40) != 0; }
     public TMSPacket.Type getType() { return mType; }
     public Integer getSequence() { return mSequence; }
     public String getAddress() { return mAddress; }

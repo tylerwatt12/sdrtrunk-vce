@@ -23,7 +23,9 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifiedRadioIdentifier;
-import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
+import io.github.dsheirer.module.decode.p25.reference.Direction;
+import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -81,9 +83,15 @@ public class AcknowledgeResponseFNEExtended extends MacStructureMultiFragment
     /**
      * The service type opcode associated with the acknowledgment
      */
-    public MacOpcode getServiceType()
+    public Opcode getServiceType()
     {
-        return MacOpcode.fromValue(getInt(SERVICE_TYPE));
+        return getAcknowledgedService();
+    }
+
+    /** The six-bit acknowledged service is a standard inbound service opcode, not a MAC opcode. */
+    public Opcode getAcknowledgedService()
+    {
+        return Opcode.fromValue(getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.STANDARD);
     }
 
     /**

@@ -10,6 +10,7 @@ import io.github.dsheirer.audio.call.CallEncryptionState;
 import io.github.dsheirer.module.decode.traffic.TrunkedIdentityDomain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -155,6 +156,52 @@ class ReceiverActivityWriterTest
 
     @TempDir
     Path mTemporaryFolder;
+
+    @Test void emergencyAcknowledgmentRetainsItsDistinctTypeThroughMapperWriterAndHistory() throws Exception
+    {
+        Path database = createDatabase(mTemporaryFolder.resolve("emergency-ack.sqlite"));
+        insertConfiguredChannel(database);
+        var channel = new io.github.dsheirer.controller.channel.Channel("Control");
+        channel.setConfigurationId(CONFIGURATION_ID);
+        channel.setDecodeConfiguration(new io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1());
+        channel.setP25SiteIdentity(new io.github.dsheirer.module.decode.p25.P25SiteIdentity(0xBEE00, 0x3A9, 1, 1));
+        var mapper = new ReceiverActivityMapper();
+        ReceiverActivityWriter writer = new ReceiverActivityWriter(database, 30, true);
+        writer.start();
+        try
+        {
+            long timestamp = System.currentTimeMillis();
+            for(var type : List.of(DecodeEventType.ACKNOWLEDGE, DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED))
+            {
+                var event = new io.github.dsheirer.module.decode.event.DecodeEvent(type, timestamp++);
+                event.setProtocol(io.github.dsheirer.protocol.Protocol.APCO25);
+                event.setIdentifierCollection(new io.github.dsheirer.identifier.IdentifierCollection(List.of(
+                    APCO25RadioIdentifier.createTo(7317),
+                    io.github.dsheirer.module.decode.p25.identifier.APCO25Wacn.create(0xBEE00),
+                    io.github.dsheirer.module.decode.p25.identifier.APCO25System.create(0x3A9),
+                    io.github.dsheirer.identifier.configuration.FrequencyConfigurationIdentifier.create(854187500L))));
+                var record = mapper.map(channel, event);
+                assertNotNull(record);
+                assertEquals(type == DecodeEventType.ACKNOWLEDGE ? ReceiverActivityRecords.Action.ACKNOWLEDGE :
+                    ReceiverActivityRecords.Action.EMERGENCY, record.action());
+                assertEquals("RADIO", record.targetKind());
+                assertTrue(writer.enqueue(record));
+            }
+        }
+        finally { writer.close(); }
+        assertEquals(2, writer.getWrittenRecords());
+        try(Connection connection = ActivityTestDatabase.openPair(database))
+        {
+            assertEquals(1, scalar(connection, "SELECT count(*) FROM receiver_activity_event WHERE action_code=1 AND event_type_code=3"));
+            assertEquals(1, scalar(connection, "SELECT count(*) FROM receiver_activity_event WHERE action_code=10 AND event_type_code=79"));
+            assertEquals("EMERGENCY_ALARM_ACKNOWLEDGED", text(connection,
+                "SELECT event_type FROM receiver_activity_event_resolved WHERE event_type_code=79"));
+            assertEquals("Emergency alarm acknowledged", text(connection,
+                "SELECT label FROM activity_message_type WHERE definition_kind='EVENT' AND code=79"));
+            assertEquals(1, scalar(connection, "SELECT emergency_count FROM trunked_signaling_activity_bucket"));
+            assertEquals(1, scalar(connection, "SELECT acknowledge_count FROM trunked_signaling_activity_bucket"));
+        }
+    }
 
     @Test
     void writesThroughConfigurationChannelToTheNativeP25RadioSystem() throws Exception

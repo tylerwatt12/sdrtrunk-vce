@@ -209,7 +209,16 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
             }
         }
 
-        if(!message.isValid()) clearHarrisGps();
+        if(!message.isValid())
+        {
+            clearHarrisGps();
+            if(message instanceof LDU1Message)
+            {
+                mMotorolaTalkerAliasAssembler.reset();
+                mHarrisTalkerAliasAssembler.reset();
+                mHarrisTalkerAliasSource = null;
+            }
+        }
         if(message.isValid())
         {
             if(message instanceof P25P1Message p25 && p25.getNAC().getValue() instanceof Integer nac &&
@@ -433,22 +442,22 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
         //A protected TSBK has a valid CRC over encrypted opcode and argument fields.  Keep publishing the message so
         //that downstream consumers can account for valid control-channel activity, but never use ciphertext to seed
         //or enrich the frequency plan.
-        if(message.isValid() && (!(message instanceof TSBKMessage tsbk) || !tsbk.isEncrypted()))
+        if(message.isValid() && (!(message instanceof TSBKMessage tsbk) || !tsbk.isEncrypted()) &&
+            !(message instanceof LDU1Message) && !(message instanceof TDULCMessage))
         {
             processForFrequencyBands(message);
         }
 
         //Also process the link control messages for frequency bands.
-        if(message instanceof LDU1Message ldu1 && ldu1.getLinkControlWord() instanceof LinkControlWord lcw && lcw.isValid())
+        if(message.isValid() && message instanceof LDU1Message ldu1 &&
+            ldu1.getLinkControlWord() instanceof LinkControlWord lcw && lcw.isValid() && !lcw.isEncrypted())
         {
-            if(message.isValid() && !lcw.isEncrypted())
-            {
-                observeHarrisTalkerAliasSource(lcw);
-                observeHarrisGpsSource(lcw);
-            }
+            observeHarrisTalkerAliasSource(lcw);
+            observeHarrisGpsSource(lcw);
             processForFrequencyBands(lcw);
         }
-        else if(message instanceof TDULCMessage tdulc && tdulc.getLinkControlWord() instanceof LinkControlWord lcw && lcw.isValid())
+        else if(message.isValid() && message instanceof TDULCMessage tdulc &&
+            tdulc.getLinkControlWord() instanceof LinkControlWord lcw && lcw.isValid() && !lcw.isEncrypted())
         {
             processForFrequencyBands(lcw);
         }
@@ -463,6 +472,13 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
     /** Source changes delimit proprietary fragments even when no call-ending frame was decoded. */
     private void observeHarrisTalkerAliasSource(LinkControlWord lcw)
     {
+        switch(lcw.getOpcode())
+        {
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+                TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
+                UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED -> { }
+            default -> { return; }
+        }
         for(Identifier identifier: lcw.getIdentifiers())
         {
             if(identifier instanceof RadioIdentifier radio && radio.getForm() == Form.RADIO &&
@@ -481,7 +497,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
         }
         switch(lcw.getOpcode())
         {
-            case GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
                 TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
                 UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED ->
             {
@@ -532,7 +548,7 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
     {
         switch(lcw.getOpcode())
         {
-            case GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
                 TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
                 UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED -> { }
             default -> { return; }
@@ -549,11 +565,18 @@ public class P25P1MessageProcessor implements Listener<IMessage>, IDecoderStateE
         var next = ResolvedRadioIdentity.from(source);
         if(next == null)
         {
+            mMotorolaTalkerAliasAssembler.reset();
+            mHarrisTalkerAliasAssembler.reset();
             clearHarrisGpsContext();
             return;
         }
         if(previous == null || !previous.matchesWithinScope(next) ||
-            !java.util.Objects.equals(mHarrisGpsTarget, target)) clearHarrisGps();
+            !java.util.Objects.equals(mHarrisGpsTarget, target))
+        {
+            mMotorolaTalkerAliasAssembler.reset();
+            mHarrisTalkerAliasAssembler.reset();
+            clearHarrisGps();
+        }
         mHarrisGpsSource = source;
         mHarrisGpsTarget = target;
     }

@@ -20,6 +20,8 @@
 package io.github.dsheirer.module.decode.p25.phase1.message.lc;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisGroupVoiceChannelUpdate;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisReturnToControlChannel;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBlock1;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBlock2;
@@ -167,6 +169,10 @@ public class LinkControlWordFactory
             case UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED:
                 return new LCUnitToUnitVoiceChannelUserExtended(message, timestamp, isTerminator);
 
+            case HARRIS_GROUP_VOICE_CHANNEL_USER:
+                return new LCHarrisGroupVoiceChannelUser(message, timestamp, isTerminator);
+            case HARRIS_GROUP_VOICE_CHANNEL_UPDATE:
+                return new LCHarrisGroupVoiceChannelUpdate(message);
             case L3HARRIS_RETURN_TO_CONTROL_CHANNEL:
                 return new LCHarrisReturnToControlChannel(message);
             case L3HARRIS_TALKER_GPS_BLOCK1, L3HARRIS_TALKER_GPS_BLOCK1_EVEN:
@@ -203,7 +209,7 @@ public class LinkControlWordFactory
                 return new LCMotorolaUnitGPS(message);
             case MOTOROLA_TALKER_ALIAS_HEADER:
                 return new LCMotorolaTalkerAliasHeader(message);
-            case MOTOROLA_TALKER_ALIAS_DATA_BLOCK:
+            case MOTOROLA_TALKER_ALIAS_DATA_BLOCK_EVEN, MOTOROLA_TALKER_ALIAS_DATA_BLOCK:
                 return new LCMotorolaTalkerAliasDataBlock(message);
             case MOTOROLA_EMERGENCY_ALARM_ACTIVATION:
                 return new LCMotorolaEmergencyAlarmActivation(message);

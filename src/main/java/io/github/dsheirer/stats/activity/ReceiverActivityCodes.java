@@ -140,7 +140,8 @@ final class ReceiverActivityCodes
         event(DecodeEventType.STUN_RESPONSE, 75),
         event(DecodeEventType.REVIVE_RESPONSE, 76),
         event(DecodeEventType.KILL_RESPONSE, 77),
-        event(DecodeEventType.REMOTE_MONITOR_RESPONSE, 78)
+        event(DecodeEventType.REMOTE_MONITOR_RESPONSE, 78),
+        event(DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED, 79)
     );
     private static final Map<DecodeEventType,Integer> EVENT_TYPE_TO_CODE = buildCodeMap();
 

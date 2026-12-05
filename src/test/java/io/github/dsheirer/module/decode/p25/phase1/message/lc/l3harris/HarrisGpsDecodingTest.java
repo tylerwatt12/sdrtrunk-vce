@@ -98,17 +98,45 @@ class HarrisGpsDecodingTest
         assertNull(known.details(0).inferredFixTimestampMs());assertFalse(known.details(0).dateInferred());
     }
 
-    @Test void reconstructsSplitHeadingAndVelocityWithoutChangingUnqualifiedPhaseTwoLayout()
+    @Test void reconstructsSplitHeadingAndVelocityForBothQualifiedLayouts()
     {
         byte[] bytes=new byte[14]; bytes[10]=0x7F;bytes[11]=0x34;bytes[12]=0x21;bytes[13]=0x15;
         var report=L3HarrisGPS.parsePhase1(networkBits(bytes));
         assertEquals(38.3,report.headingDegrees(),1e-9);assertEquals(56.4,report.speedKnots(),1e-9);
         assertEquals(5,report.satellites());
-        // Existing Phase2 API is intentionally not reinterpreted using the Phase1 final-octet diagram.
-        assertEquals(20863000,L3HarrisGPS.parseTimestamp(CorrectedBinaryMessage.loadHex(PAYLOAD),0));
-        var legacyContainer = new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex("000000" + PAYLOAD),0);
-        assertEquals(20863000,legacyContainer.getTimestampMs());
-        assertEquals(-(40+(12+0.1234)/60),legacyContainer.getGeoPosition().getLatitude(),1e-9);
-        assertEquals(-(80+(34+0.25)/60),legacyContainer.getGeoPosition().getLongitude(),1e-9);
+        var mac = new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex("AAA411" + PAYLOAD),0);
+        assertEquals(86399000,mac.getTimestampMs());
+        assertEquals(-(40+(12+0.1234)/60),mac.getGeoPosition().getLatitude(),1e-9);
+        assertEquals(-(80+(34+0.25)/60),mac.getGeoPosition().getLongitude(),1e-9);
+    }
+
+    @Test void macUsesItsDistinctUnknownTimeRuleAndValidatesContainerAndQuality()
+    {
+        var literal = new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex(
+            "AAA41100001E2800008F4A003C847B0317"),0);
+        assertEquals(60000,literal.getTimestampMs());
+        assertEquals(90.0,literal.getReport().headingDegrees());
+        assertEquals(12.3,literal.getReport().speedKnots());
+        assertEquals(7,literal.getReport().satellites());
+        assertEquals(40.5,literal.getGeoPosition().getLatitude());
+        assertEquals(-74.25,literal.getGeoPosition().getLongitude());
+        assertSame(literal.getLocation(),literal.getLocation());
+        assertTrue(literal.getIdentifiers().contains(literal.getLocation()));
+        var high = new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex(
+            "AAA41100001E2800008F4A003C847B0397"),0);
+        assertEquals(65596000, high.getTimestampMs());
+        var zero=new byte[14];zero[13]=0x17;
+        assertEquals(LocationDetails.TimeStatus.VALID,L3HarrisGPS.parsePhase1(networkBits(zero)).timeStatus());
+        assertEquals(LocationDetails.TimeStatus.UNKNOWN,L3HarrisGPS.parsePhase2(networkBits(zero)).timeStatus());
+        for(int quality=0;quality<4;quality++)
+        {
+            zero[13]=(byte)((quality<<4)|7);
+            var gps=new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex("AAA411"+
+                java.util.HexFormat.of().formatHex(zero)),0);
+            assertEquals(quality==1 || quality==2,gps.getLocation()!=null);
+        }
+        for(String bad:new String[]{"AAA41000001E2800008F4A003C847B0317", "AAA41100001E28",
+            "AA901100001E2800008F4A003C847B0317", "80AAA41100001E2800008F4A003C847B0317"})
+            assertThrows(IllegalArgumentException.class,()->new L3HarrisTalkerGpsLocation(CorrectedBinaryMessage.loadHex(bad),0));
     }
 }

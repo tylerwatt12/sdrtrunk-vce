@@ -673,6 +673,11 @@ class P25P2AudioModuleTest
                 assertTrue(event.getIdentifierCollection().hasIdentifier(gps.getLocation()));
                 assertEquals(10.0, event.getLocation().getLatitude(), 0.000_001);
                 assertEquals(20.0, event.getLocation().getLongitude(), 0.000_001);
+                assertTrue(event.isValidLocation());
+                assertEquals(io.github.dsheirer.module.decode.event.LocationDetails.FixQuality.GPS_FIX,
+                    event.getLocationDetails().quality());
+                assertEquals(60, event.getLocationDetails().secondsSinceMidnight());
+                assertEquals(90.0, event.getHeading());
             }
         }
     }
@@ -1042,12 +1047,10 @@ class P25P2AudioModuleTest
         private MacMessage gps(long timestamp)
         {
             CorrectedBinaryMessage bits = messageBits(4);
-            bits.setInt(0xAA, IntField.length8(8));
-            bits.setInt(0xA4, IntField.length8(16));
-            bits.setInt(17, IntField.range(26, 31));
-            bits.setInt(10, IntField.length8(56));
-            bits.setInt(20, IntField.length8(88));
-            MacMessage message = new MacMessage(timeslot, DataUnitID.UNSCRAMBLED_FACCH, bits, timestamp,
+            //Qualified AA A4 11 active SACCH: 10 N / 20 E, 00:01:00, course 90 degrees,
+            //12.3 knots, established GPS fix and seven satellites (BBAD-A-1 3.100, Figure 2).
+            bits.load(8, CorrectedBinaryMessage.loadHex("AAA4110000000A00000014003C847B0317"));
+            MacMessage message = new MacMessage(timeslot, DataUnitID.UNSCRAMBLED_SACCH, bits, timestamp,
                 new L3HarrisTalkerGpsLocation(bits, 8));
             send(message);
             return message;

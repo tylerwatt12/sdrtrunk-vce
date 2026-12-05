@@ -45,7 +45,7 @@ public class TMSPacket extends Packet
         super(message, offset);
     }
 
-    public enum Type { TEXT, ACKNOWLEDGEMENT, NEGATIVE_ACKNOWLEDGEMENT, UNKNOWN }
+    public enum Type { TEXT, ACKNOWLEDGEMENT, NEGATIVE_ACKNOWLEDGEMENT, READ_RECEIPT, SERVICE_ADVERTISEMENT, UNKNOWN }
 
     public int getControlByte() { return getHeader().getControlByte(); }
     public Integer getFirstExtensionByte() { return getHeader().getFirstExtensionByte(); }
@@ -61,7 +61,8 @@ public class TMSPacket extends Packet
         return switch(getType())
         {
             case TEXT -> DecodeEventType.TEXT_MESSAGE;
-            case ACKNOWLEDGEMENT -> DecodeEventType.ACKNOWLEDGE;
+            case ACKNOWLEDGEMENT, READ_RECEIPT -> DecodeEventType.ACKNOWLEDGE;
+            case SERVICE_ADVERTISEMENT -> DecodeEventType.NOTIFICATION;
             case NEGATIVE_ACKNOWLEDGEMENT -> DecodeEventType.RESPONSE;
             case UNKNOWN -> DecodeEventType.UDP_PACKET;
         };
@@ -72,6 +73,8 @@ public class TMSPacket extends Packet
         String description = switch(getType())
         {
             case TEXT -> "TMS TEXT";
+            case READ_RECEIPT -> "TMS READ RECEIPT";
+            case SERVICE_ADVERTISEMENT -> "TMS SERVICE ADVERTISEMENT";
             case ACKNOWLEDGEMENT -> "TMS APPLICATION ACKNOWLEDGEMENT";
             case NEGATIVE_ACKNOWLEDGEMENT -> "TMS APPLICATION NEGATIVE ACKNOWLEDGEMENT";
             case UNKNOWN -> "TMS UNRECOGNIZED APPLICATION DATA";
@@ -81,6 +84,7 @@ public class TMSPacket extends Packet
         if(getControlByte() >= 0) description += String.format(" CONTROL:%02X", getControlByte());
         if(getFirstExtensionByte() != null) description += String.format(" EXT1:%02X", getFirstExtensionByte());
         if(getSecondExtensionByte() != null) description += String.format(" EXT2:%02X", getSecondExtensionByte());
+        if(getHeader().isReadReceiptRequested()) description += " READ RECEIPT REQUESTED";
         if(getType() == Type.TEXT) description += " TEXT:" + getTextMessage();
         return description;
     }

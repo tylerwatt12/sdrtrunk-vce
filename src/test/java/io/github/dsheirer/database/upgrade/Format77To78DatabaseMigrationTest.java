@@ -252,6 +252,7 @@ class Format77To78DatabaseMigrationTest
                 {
                     while(rows.next())
                     {
+                        if(CurrentFormatTestDatabase.addedMessageDefinition(table, rows)) continue;
                         var row = new StringBuilder();
                         for(int column = 1; column <= rows.getMetaData().getColumnCount(); column++)
                         {

@@ -32,10 +32,17 @@ public class MotorolaTrafficChannel extends OSPMessage
         super(dataUnitID, message, nac, timestamp);
     }
 
+    /** TIA-102.AABC-E-1 §6.2.36: site capability, not evidence of a subscriber transmitting GPS. */
+    public boolean isLocationOnPttSupported()
+    {
+        return getMessage().get(33);
+    }
+
     public String toString()
     {
         StringBuilder sb = new StringBuilder();
         sb.append(getMessageStub());
+        sb.append(" SITE LOCATION ON PTT:").append(isLocationOnPttSupported() ? "SUPPORTED" : "UNAVAILABLE");
         sb.append(" ").append(getMessage().toHexString());
         return sb.toString();
     }

@@ -564,7 +564,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
     private void applyAuthoritativeTalkerAlias(long frequency, int timeslot, RadioIdentifier radio,
                                                Identifier talkgroup, TalkerAliasIdentifier alias, long timestamp)
     {
-        mLock.lock();
+        if(!mLock.tryLock()) return;
 
         try
         {
@@ -650,7 +650,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
     private CallSystemIdentity activeTalkerAliasCallIdentity(long frequency, int timeslot, RadioIdentifier radio,
                                                              Identifier talkgroup, long timestamp)
     {
-        mLock.lock();
+        if(!mLock.tryLock()) return null;
 
         try
         {
@@ -1304,7 +1304,19 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
     public AudioActivityCallEvent processP2TrafficCurrentUser(long frequency, int timeslot, Identifier identifier,
                                                               long timestamp)
     {
-        mLock.lock();
+        return processP2TrafficCurrentUser(frequency, timeslot, identifier, timestamp, null, null);
+    }
+
+    /** Optional addressed location metadata must match the selected call atomically and must not block reception. */
+    public AudioActivityCallEvent processP2TrafficCurrentUser(long frequency, int timeslot, Identifier identifier,
+                                                             long timestamp, RadioIdentifier expectedSource,
+                                                             Identifier expectedGroup)
+    {
+        if(expectedSource != null || expectedGroup != null)
+        {
+            if(!mLock.tryLock()) return null;
+        }
+        else mLock.lock();
 
         try
         {
@@ -1319,6 +1331,10 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
 
             if(tracker != null)
             {
+                var identifiers = tracker.getEvent().getIdentifierCollection();
+                if(expectedSource != null && !radioMatches(expectedSource, identifiers.getFromIdentifier(),
+                    tracker.getRadioSystemKey())) return null;
+                if(expectedGroup != null && !talkgroupMatches(expectedGroup, identifiers.getToIdentifier())) return null;
                 if(identifier instanceof EncryptionKeyIdentifier encryptionKeyIdentifier)
                 {
                     P25EncryptionConfirmationTracker.observe(tracker.getEvent(), encryptionKeyIdentifier, timestamp);
@@ -2933,7 +2949,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                     type = encrypted ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
                 }
                 break;
-              case TDMA_01_GROUP_VOICE_CHANNEL_USER_ABBREVIATED,
+              case MOTOROLA_A1_PTT_LOCATION, TDMA_01_GROUP_VOICE_CHANNEL_USER_ABBREVIATED,
                   TDMA_05_GROUP_VOICE_CHANNEL_GRANT_UPDATE_MULTIPLE_IMPLICIT,
                   TDMA_21_GROUP_VOICE_CHANNEL_USER_EXTENDED,
                   TDMA_25_GROUP_VOICE_CHANNEL_GRANT_UPDATE_MULTIPLE_EXPLICIT,

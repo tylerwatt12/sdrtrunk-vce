@@ -92,6 +92,10 @@ public abstract class MacStructureVendor extends MacStructureVariableLength
 
         switch(opcode)
         {
+            case MOTOROLA_80_GROUP_REGROUP_VOICE_CHANNEL_USER_ABBREVIATED,
+                MOTOROLA_83_GROUP_REGROUP_VOICE_CHANNEL_UPDATE, PHASE1_88_UNKNOWN_LCCH_OPCODE,
+                PHASE1_90_GROUP_REGROUP_VOICE_CHANNEL_USER_ABBREVIATED:
+                return opcode.getLength();
             case TDMA_11_INDIRECT_GROUP_PAGING_WITHOUT_PRIORITY:
                 return IndirectGroupPagingWithoutPriority.getLength(message, offset);
             case TDMA_12_INDIVIDUAL_PAGING_WITH_PRIORITY:

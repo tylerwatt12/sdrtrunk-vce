@@ -191,6 +191,7 @@ class Format69To70DatabaseMigrationTest
             {
                 while(values.next())
                 {
+                    if(CurrentFormatTestDatabase.addedMessageDefinition(table, values)) continue;
                     if(currentNotifications && CurrentFormatTestDatabase.retiredNotificationRow(table, values)) continue;
                     if(excludeNewKeyDefault && table.equals("application_settings") &&
                         "voice.encryption_keys".equals(values.getString("key"))) continue;

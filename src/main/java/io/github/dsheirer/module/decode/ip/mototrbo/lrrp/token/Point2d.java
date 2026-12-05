@@ -34,8 +34,8 @@ public class Point2d extends Token
     private static final IntField LATITUDE = IntField.range(9, 39);
     private static final IntField LONGITUDE = IntField.range(40, 71);
 
-    private static final double LATITUDE_MULTIPLIER = 180.0 / 4294967295.0d;
-    private static final double LONGITUDE_MULTIPLIER = 360.0 / 4294967295.0d;
+    private static final double LATITUDE_MULTIPLIER = 90.0 / 2147483648.0d;
+    private static final double LONGITUDE_MULTIPLIER = 360.0 / 4294967296.0d;
     protected static final float HUNDREDTHS_MULTIPLIER = 0.01f;
 
     private LRRPPosition mPosition;

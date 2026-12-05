@@ -38,6 +38,7 @@ final class ActivityMigrationPreservation
                 {
                     while(rows.next())
                     {
+                        if(currentProjection && CurrentFormatTestDatabase.addedMessageDefinition(table, rows)) continue;
                         if(currentProjection && table.equals("database_metadata") &&
                             rows.getString("key").equals("database_format_version")) continue;
                         if(currentProjection && table.equals("sqlite_stat1") && rows.getString("idx") != null &&

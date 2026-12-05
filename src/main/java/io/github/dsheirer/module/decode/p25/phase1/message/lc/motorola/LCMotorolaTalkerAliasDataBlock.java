@@ -28,8 +28,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Motorola Link Control opcode 0x17 (23).  This is possibly a radio reprogramming record segment that is used
- * in combination with LCO 0x15.  See notes in header of LCMotorolaRadioReprogramHeader class.
+ * Motorola content continuation: 0x16 for kind zero, 0x17 for kind one, following the 0x15 header.
+ * APX public reference 1.0 section 5.5.
  */
 public class LCMotorolaTalkerAliasDataBlock extends LinkControlWord
 {
@@ -76,6 +76,8 @@ public class LCMotorolaTalkerAliasDataBlock extends LinkControlWord
     {
         return getMessage().getSubMessage(getOffset() + FRAGMENT_START, getOffset() + FRAGMENT_END);
     }
+
+    public int getContinuationKind() { return getMessage().getInt(0, 7) == 0x16 ? 0 : 1; }
 
     /**
      * Block number

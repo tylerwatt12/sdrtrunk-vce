@@ -506,6 +506,16 @@ boolean fields to alias configuration and advances both paired format markers in
 only bounded alias rows; receiver Activity tables and indexes are unchanged. The populated format-79 fixture,
 exact role signatures, rollback/retry and unchanged-history checks remain required. Normal startup validates only.
 
+The format 80-to-81 step adds the distinct **Emergency alarm acknowledged** event (stable code 79).
+It preserves ordinary acknowledgments, direct alarms and every historical row with their existing meanings;
+old generic acknowledgments do not contain enough evidence to infer the acknowledged service. The adjacent
+Application Migrator widens only the detailed-event and conventional last-event CHECK domains and inserts
+one message-catalogue definition. It refreshes the existing resolved view with identical SQL so SQLite also
+invalidates attached-name caches on rollback. It adds no table, column, index or counter. The guarded same-layout update
+preserves event/index pages, IDs, allocators and database-owned labels without scanning retained events.
+Both paired markers advance atomically. Populated format-80, exact fresh signatures, new-event admission,
+rollback/retry and unchanged-history tests cover the conversion. Normal startup remains validation-only.
+
 ## Shared Upgrade And Import Boundary
 
 The global format catalog and adjacent chain runner are the shared migration path. Alpha-specific source
@@ -1247,7 +1257,7 @@ supported. Catalog format 13 adds `skipped` to the transcription status choices.
 destination alias receive this state when saved and do not enter the pending-work index. The adjacent 12-to-13 step
 widens only that status constraint; it preserves every retained row, state, counter and physical index without a
 history scan. The populated format-12 fixture remains supported. The main application database is independently at
-format 80; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
+format 81; recording-catalog migrations do not change it. Recognized older catalogs are updated in one transaction
 at the pre-receiver setup boundary under the same manual-backup policy, without an additional automatic upgrade
 backup. Normal catalog startup validates only. A catalog upgrade failure offers retry or continuation with
 Managed Recordings unavailable, so optional catalog trouble does not prevent ordinary receiving.

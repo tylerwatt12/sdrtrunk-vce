@@ -221,6 +221,7 @@ class Format70To71DatabaseMigrationTest
             {
                 while(values.next())
                 {
+                    if(CurrentFormatTestDatabase.addedMessageDefinition(table, values)) continue;
                     if(currentNotifications && CurrentFormatTestDatabase.retiredNotificationRow(table, values)) continue;
                     StringBuilder row = new StringBuilder();
                     for(int index = 1; index <= values.getMetaData().getColumnCount(); index++)

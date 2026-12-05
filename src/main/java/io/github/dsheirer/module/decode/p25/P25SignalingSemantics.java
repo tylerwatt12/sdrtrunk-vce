@@ -78,7 +78,7 @@ public final class P25SignalingSemantics
         {
             case DENIAL -> Action.DENIAL;
             case QUERY, RADIO_CHECK -> Action.CHECK;
-            case EMERGENCY -> Action.EMERGENCY;
+            case EMERGENCY, EMERGENCY_ALARM_ACKNOWLEDGED -> Action.EMERGENCY;
             case CALL_ALERT, PAGE -> Action.PAGE;
             default -> null;
         };

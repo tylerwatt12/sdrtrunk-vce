@@ -26,7 +26,9 @@ public final class ConfigurationHistoryDatabase
 
     public static final String FORMAT_74_HISTORY_FINGERPRINT = "6ff6891471d8812a2b01f9b95f0f3086bcf9637377825ccb39f4370a0b8bc522";
 
-    public static final String HISTORY_FINGERPRINT = "616fe1da679d146faccf82cd907dbdf80215d25afbf79d03c9d23f9a4802b146";
+    public static final String FORMAT_80_HISTORY_FINGERPRINT = "616fe1da679d146faccf82cd907dbdf80215d25afbf79d03c9d23f9a4802b146";
+
+    public static final String HISTORY_FINGERPRINT = "f32fd8b6af9c893d8ff43cef540b269af81ea487c687cb3a1384dd52404abb17";
 
     /** The versioned signature is checked before any historical role is admitted. */
     public static String historyFingerprint(int version) throws SQLException
@@ -35,13 +37,14 @@ public final class ConfigurationHistoryDatabase
         if(version >= 69 && version <= 72) return FORMAT_69_HISTORY_FINGERPRINT;
         if(version == 73) return FORMAT_73_HISTORY_FINGERPRINT;
         if(version == 74) return FORMAT_74_HISTORY_FINGERPRINT;
-        if(version >= 75 && version <= 80) return HISTORY_FINGERPRINT;
+        if(version >= 75 && version <= 80) return FORMAT_80_HISTORY_FINGERPRINT;
+        if(version == 81) return HISTORY_FINGERPRINT;
         throw new SQLException("Unsupported activity database format");
     }
 
     public static boolean isHistoryFingerprint(String fingerprint)
     {
-        return HISTORY_FINGERPRINT.equals(fingerprint) || FORMAT_74_HISTORY_FINGERPRINT.equals(fingerprint) ||
+        return HISTORY_FINGERPRINT.equals(fingerprint) || FORMAT_80_HISTORY_FINGERPRINT.equals(fingerprint) || FORMAT_74_HISTORY_FINGERPRINT.equals(fingerprint) ||
             FORMAT_73_HISTORY_FINGERPRINT.equals(fingerprint) ||
             FORMAT_69_HISTORY_FINGERPRINT.equals(fingerprint) ||
             FORMAT_63_HISTORY_FINGERPRINT.equals(fingerprint);
@@ -92,7 +95,8 @@ public final class ConfigurationHistoryDatabase
         validateRoleIdentity(connection, role, admittedFingerprint, schema);
         if(role.equals(ConfigurationHistorySchema.HISTORY_ROLE))
         {
-            io.github.dsheirer.stats.activity.ActivityMessageCatalog.validate(connection, schema);
+            io.github.dsheirer.stats.activity.ActivityMessageCatalog.validate(connection, schema, Integer.parseInt(
+                ConfigurationHistorySchema.metadata(connection, schema, DatabaseFormatCatalog.FORMAT_VERSION_KEY)) >= 81 ? 79 : 78);
             for(String key: java.util.List.of("conventional_call_output_metrics_started_at_ms",
                 "trunked_logical_call_metrics_started_at_ms", "radio_system_metrics_started_at_ms"))
             {

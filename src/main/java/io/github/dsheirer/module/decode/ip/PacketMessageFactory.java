@@ -30,6 +30,7 @@ import io.github.dsheirer.module.decode.ip.mototrbo.lrrp.LRRPPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.tms.TMSPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.xcmp.XCMPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
+import io.github.dsheirer.module.decode.ip.tier2.Tier2LocationPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPort;
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.packet.sndcp.SNDCPPacketHeader;
 import io.github.dsheirer.module.decode.p25.reference.IPHeaderCompression;
@@ -130,8 +131,12 @@ public class PacketMessageFactory
                     return MCGPMessageFactory.create(binaryMessage, offset);
                 }
                 break;
+            case 49198: // TIA-102.BAJD-A default Tier 2 location service; only the qualified point grammar.
+                Tier2LocationPacket tier2 = new Tier2LocationPacket(binaryMessage, offset);
+                return tier2.getHeader().isValid() ? tier2 : new UnknownPacket(binaryMessage, offset);
             case 4001: //Location Service
-                return new LRRPPacket(binaryMessage, offset);
+                LRRPPacket lrrp = new LRRPPacket(binaryMessage, offset);
+                return lrrp.getHeader().isValid() ? lrrp : new UnknownPacket(binaryMessage, offset);
             case 4004: //XCMP Service
                 return new XCMPPacket(binaryMessage, offset);
             case 4005: //Automatic Registration Service

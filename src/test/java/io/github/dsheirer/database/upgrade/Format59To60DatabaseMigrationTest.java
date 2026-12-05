@@ -43,7 +43,7 @@ class Format59To60DatabaseMigrationTest
         {
             assertEquals(io.github.dsheirer.database.ConfigurationHistoryDatabase.HISTORY_FINGERPRINT,
                 SqliteSchemaValidator.fingerprint(connection));
-            assertEquals(113, ActivityMessageCatalog.read(connection).size());
+            assertEquals(114, ActivityMessageCatalog.read(connection).size());
         }
     }
 

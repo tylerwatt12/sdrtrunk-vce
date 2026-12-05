@@ -5,7 +5,7 @@ import io.github.dsheirer.database.ActivityDatabasePath;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 
-/** Populated current fixture traverses the frozen format-79 source through its one adjacent conversion. */
+/** Populated format-80 fixture traverses the frozen format-79 source through its one adjacent conversion. */
 public final class Format80TestDatabase
 {
     private Format80TestDatabase() {}

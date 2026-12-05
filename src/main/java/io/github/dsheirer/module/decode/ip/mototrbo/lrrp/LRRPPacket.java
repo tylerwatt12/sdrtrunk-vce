@@ -108,7 +108,8 @@ public class LRRPPacket extends Packet
         {
             mTokens = new ArrayList<>();
 
-            int offset = getOffset() + TOKEN_START;
+            if(!getHeader().isValid()) return;
+            int offset = getOffset() + getHeader().getLength();
             int characterCount = Math.min(getHeader().getPayloadLength(), Math.max(0, (getMessage().size() - offset) / 8));
 
             if(isResponsePacket())

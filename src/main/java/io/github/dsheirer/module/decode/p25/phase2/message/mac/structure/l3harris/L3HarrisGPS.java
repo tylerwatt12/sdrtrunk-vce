@@ -32,34 +32,36 @@ public class L3HarrisGPS
     {
     }
 
-    //Bits 0 & 1 not set in sample data - seems unused for a 1/10000th of a minute number system
     private static final IntField LAT_MINUTES_FRACTIONAL = IntField.range(0, 15);
     private static final int LAT_HEMISPHERE = 16;
-    //Bit 39 & 41 not set in sample data
     private static final IntField LAT_MINUTES = IntField.range(17, 23);
     private static final IntField LAT_DEGREES = IntField.range(24, 31);
 
-    //Bits 56 & 57 not set in sample data - seems unused for a 1/5000th of a minute number system
     private static final IntField LONG_MINUTES_FRACTIONAL = IntField.range(32, 47);
     private static final int LONG_HEMISPHERE = 48;
-    //Bit 71 & 73 not set in sample data
     private static final IntField LONG_MINUTES = IntField.range(49, 55);
     private static final IntField LONG_DEGREES = IntField.range(56, 63);
 
-    //There's a leading bit missing from GPS Time to get from (2^16) to (2^17) needed address space (86,400 total seconds)
     private static final IntField GPS_TIME = IntField.range(64, 79);
-    private static final int GPS_TIME_MSB = 80;
-
-    //This may not be accurate.
-    private static final IntField HEADING = IntField.range(95, 103);
 
     /**
      * Verified assembled MFIDA4 FDMA Part A/B payload. TIA-102.AABF-D-1 (December 2023),
      * sections 7.3.35-7.3.36: coordinates use ten-thousandths of minutes, time is 17 bits,
      * and Part B's final octet carries T/emergency/quality/satellite count.
-     * The existing Phase 2 interpretation below remains separate until its container is qualified.
+     * The qualified Phase 2 container shares this body, with a distinct unknown-time rule.
      */
     public static Report parsePhase1(CorrectedBinaryMessage message)
+    {
+        return parse(message, false);
+    }
+
+    /** TIA-102.BBAD-A-1 (March 2025), 3.100: MAC zero time is also unknown. */
+    public static Report parsePhase2(CorrectedBinaryMessage message)
+    {
+        return parse(message, true);
+    }
+
+    private static Report parse(CorrectedBinaryMessage message, boolean mac)
     {
         if(message == null || message.size() != 112)
         {
@@ -68,7 +70,7 @@ public class L3HarrisGPS
         boolean coordinatesValid = validCoordinate(message, LAT_DEGREES, LAT_MINUTES, LAT_MINUTES_FRACTIONAL, 90) &&
             validCoordinate(message, LONG_DEGREES, LONG_MINUTES, LONG_MINUTES_FRACTIONAL, 180);
         int seconds = (message.get(104) ? 0x10000 : 0) | message.getInt(GPS_TIME);
-        LocationDetails.TimeStatus timeStatus = seconds == 0x1FFFF ? LocationDetails.TimeStatus.UNKNOWN :
+        LocationDetails.TimeStatus timeStatus = seconds == 0x1FFFF || mac && seconds == 0 ? LocationDetails.TimeStatus.UNKNOWN :
             seconds >= 86400 ? LocationDetails.TimeStatus.INVALID : LocationDetails.TimeStatus.VALID;
         int heading = (message.getInt(IntField.range(100, 103)) << 8) |
             message.getInt(IntField.range(80, 87));
@@ -123,12 +125,13 @@ public class L3HarrisGPS
 
         public String eventDescription()
         {
+            String status = statusDescription() + "; satellites " + satellites + (emergency ? "; emergency active" : "");
             if(secondsSinceMidnight == null)
-                return statusDescription() + "; fix time " + (timeStatus == LocationDetails.TimeStatus.UNKNOWN ? "unknown" : "invalid");
+                return status + "; fix time " + (timeStatus == LocationDetails.TimeStatus.UNKNOWN ? "unknown" : "invalid");
             int hours = secondsSinceMidnight / 3600;
             int minutes = secondsSinceMidnight / 60 % 60;
             int seconds = secondsSinceMidnight % 60;
-            return statusDescription() + "; fix time " + twoDigits(hours) + ":" + twoDigits(minutes) + ":" +
+            return status + "; fix time " + twoDigits(hours) + ":" + twoDigits(minutes) + ":" +
                 twoDigits(seconds) + " UTC (date unknown)";
         }
 
@@ -139,7 +142,7 @@ public class L3HarrisGPS
             if(!coordinatesValid()) return "L3Harris GPS: invalid coordinates";
             return switch(quality)
             {
-                case NO_FIX -> "L3Harris GPS: no fix (last-known coordinates)";
+                case NO_FIX -> "L3Harris GPS: no GPS fix";
                 case UNAVAILABLE -> "L3Harris GPS: unavailable";
                 case GPS_FIX -> "L3Harris GPS: GPS fix";
                 case DIFFERENTIAL_FIX -> "L3Harris GPS: differential fix";
@@ -188,31 +191,4 @@ public class L3HarrisGPS
         return longitude;
     }
 
-    /**
-     * Parse the timestamp
-     * @param message containing the timestamp
-     * @param offset into the message to the start of the GPS data.
-     * @return timestamp in milliseconds
-     */
-    public static long parseTimestamp(CorrectedBinaryMessage message, int offset)
-    {
-        long seconds = message.getInt(GPS_TIME, offset);
-
-        if(message.get(offset + GPS_TIME_MSB))
-        {
-            seconds *= 2;
-        }
-
-        return seconds * 1000; //Convert seconds to milliseconds.
-    }
-
-    /**
-     * Heading
-     *
-     * @return heading, 0-359 degrees.
-     */
-    public static int parseHeading(CorrectedBinaryMessage message, int offset)
-    {
-        return message.getInt(HEADING, offset);
-    }
 }

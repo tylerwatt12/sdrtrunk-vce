@@ -61,6 +61,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.Individ
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.LocationRegistrationResponse;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructure;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.OpaqueMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureFailedPDUCRC;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureVariableLength;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureVendor;
@@ -129,6 +130,11 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harri
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisUnknownOpcode143;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.UnknownOpcode136;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaAcknowledgeResponse;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaChannelInventory;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaSiteMetadata;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaForeignBandPlan;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaForeignChannel;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaPttLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaActiveGroupRadiosOpcode130_x82;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaActiveGroupRadiosOpcode143_x8F;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaActiveGroupRadiosOpcode191_xBF;
@@ -147,7 +153,6 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorol
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasDataBlock;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasHeader;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaUnknownOpcode135;
-import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -176,6 +181,17 @@ public class MacMessageFactory
                                           long timestamp, int maxIndex)
     {
         List<MacMessage> messages = new ArrayList<>();
+
+        int requiredBits = dataUnitID.isFACCH() ? 156 : 180;
+        int legalEnd = dataUnitID.isFACCH() ? 144 : dataUnitID.isLCCH() ? 152 : 168;
+        int payloadEnd = Math.max(0, Math.min(Math.min(maxIndex, legalEnd), message.size()) / 8 * 8);
+        if(message.size() < requiredBits || payloadEnd < 8)
+        {
+            MacMessage truncated = new MacMessage(timeslot, dataUnitID, message, timestamp,
+                opaque(message, 0, payloadEnd, "truncated PDU"));
+            truncated.setValid(false);
+            return List.of(truncated);
+        }
 
         boolean passesCRC = true;
 
@@ -207,6 +223,15 @@ public class MacMessageFactory
             return messages;
         }
 
+        //TIA-102.BBAD-A §§2.1/4.3: MSB0 bit 7 protects the contents, independently of voice encryption.
+        if(message.get(7))
+        {
+            MacMessage protectedPdu = new MacMessage(timeslot, dataUnitID, message, timestamp,
+                opaque(message, 8, payloadEnd, "protected PDU contents"));
+            protectedPdu.setValid(false);
+            return List.of(protectedPdu);
+        }
+
         MacPduType macPduType = MacMessage.getMacPduTypeFromMessage(message);
 
         switch(macPduType)
@@ -221,11 +246,8 @@ public class MacMessageFactory
             case MAC_3_IDLE:
             case MAC_4_ACTIVE:
             case MAC_6_HANGTIME:
-                List<Integer> indices = getMacStructureIndices(message, maxIndex);
-
-                for(Integer index : indices)
+                for(MacStructure macStructure : getMacStructures(message, payloadEnd))
                 {
-                    MacStructure macStructure = createMacStructure(message, index);
                     MacMessage macMessage = new MacMessage(timeslot, dataUnitID, message, timestamp, macStructure);
                     messages.add(macMessage);
                 }
@@ -249,111 +271,97 @@ public class MacMessageFactory
     }
 
     /**
-     * Identifies the MAC structure start indices for the message
-     *
-     * @param message containing one or more MAC structures
-     * @param maxIndex is the maximum bit index that is parseable in this structure
-     * @return structure start indices
+     * Walk only complete structures within the bearer contents, never CRC/NAC or a guessed next boundary.
+     * TIA-102.BBAD-A §§2.3.3.3, 3.36, 3.86–3.95. Unknown standard layouts stop the walk.
      */
-    private static List<Integer> getMacStructureIndices(CorrectedBinaryMessage message, int maxIndex)
+    static List<MacStructure> getMacStructures(CorrectedBinaryMessage message, int payloadEnd)
     {
-        List<Integer> indices = new ArrayList<>();
-
-        //There should always be a MAC structure at index 8
-        indices.add(DEFAULT_MAC_STRUCTURE_INDEX);
-
-        MacOpcode opcode = MacStructure.getOpcode(message, DEFAULT_MAC_STRUCTURE_INDEX);
-        opcode = checkVendorOpcode(opcode, message, DEFAULT_MAC_STRUCTURE_INDEX);
-
-        int opcodeLength = getLength(opcode, message, DEFAULT_MAC_STRUCTURE_INDEX, maxIndex);
-
-        if(opcodeLength > 0 && opcode != MacOpcode.TDMA_00_NULL_INFORMATION_MESSAGE)
+        List<MacStructure> structures = new ArrayList<>();
+        int end = Math.min(message.size(), payloadEnd) / 8 * 8;
+        int offset = DEFAULT_MAC_STRUCTURE_INDEX;
+        while(offset + 8 <= end)
         {
-            int secondStructureIndex = DEFAULT_MAC_STRUCTURE_INDEX + (opcodeLength * 8);
-
-            if(secondStructureIndex < maxIndex)
+            MacOpcode opcode = MacStructure.getOpcode(message, offset);
+            if(opcode == MacOpcode.TDMA_00_NULL_INFORMATION_MESSAGE)
             {
-                MacOpcode secondOpcode = MacStructure.getOpcode(message, secondStructureIndex);
-                secondOpcode = checkVendorOpcode(secondOpcode, message, secondStructureIndex);
-
-                if(secondOpcode != MacOpcode.TDMA_00_NULL_INFORMATION_MESSAGE)
+                if(structures.isEmpty())
                 {
-                    indices.add(secondStructureIndex);
-
-                    opcodeLength = getLength(secondOpcode, message, secondStructureIndex, maxIndex);
-
-                    if(opcodeLength > 0)
-                    {
-                        int thirdStructureIndex = secondStructureIndex + (opcodeLength * 8);
-
-                        if(thirdStructureIndex < maxIndex)
-                        {
-                            MacOpcode thirdOpcode = MacStructure.getOpcode(message, thirdStructureIndex);
-
-                            if(thirdOpcode != MacOpcode.TDMA_00_NULL_INFORMATION_MESSAGE)
-                            {
-                                indices.add(thirdStructureIndex);
-                            }
-                        }
-                    }
+                    CorrectedBinaryMessage bounded = message.getSubMessage(0, offset + 8);
+                    bounded.setCorrectedBitCount(message.getCorrectedBitCount());
+                    structures.add(new NullInformation(bounded, offset));
                 }
+                break;
             }
+            int length = getLength(opcode, message, offset, end);
+            if(length <= 0 || offset + length * 8 > end)
+            {
+                structures.add(opaque(message, offset, end, "unresolved or invalid structure extent"));
+                break;
+            }
+            CorrectedBinaryMessage bounded = message.getSubMessage(0, offset + length * 8);
+            bounded.setCorrectedBitCount(message.getCorrectedBitCount());
+            structures.add(createParser(bounded, offset, opcode));
+            offset += length * 8;
         }
-
-        return indices;
+        return structures;
     }
 
-    /**
-     * Calculates the structure length for the opcode.
-     * @param opcode for the structure
-     * @param message containing bits
-     * @param offset to the start of the structure being inspected
-     * @param maxIndex for this PDU content field.
-     * @return length of the structure in octets.
-     */
-    private static int getLength(MacOpcode opcode, CorrectedBinaryMessage message, int offset, int maxIndex)
+    private static OpaqueMacStructure opaque(CorrectedBinaryMessage message, int start, int end, String reason)
     {
-        //How many octets are available in the message - total length minus offset minus 12 bits of CRC
-        int availableOctets = Math.ceilDiv(maxIndex - offset, 8);
+        return new OpaqueMacStructure(message.getSubMessage(start, Math.max(start, end)), reason);
+    }
 
-        if(opcode.isVariableLength())
-        {
-            if(opcode.isVendorPartition())
-            {
-                return MacStructureVendor.getLength(message, offset);
-            }
-            else
-            {
-                return MacStructureVariableLength.getLength(message, offset);
-            }
-        }
-        else if(opcode.isUnknownLength())
-        {
-            return availableOctets;
-        }
-        else
+    /** Validated structure length in octets, or -1 when the boundary cannot be established. */
+    private static int getLength(MacOpcode opcode, CorrectedBinaryMessage message, int offset, int end)
+    {
+        int value = message.getInt(offset, offset + 7);
+        boolean vendor = value >= 128 && value <= 191;
+        if(vendor && offset + 16 > end) return -1;
+        //Fixed vendor formats 80/83 and observed MFID00 compatibility forms have no length field.
+        if(opcode == MacOpcode.MOTOROLA_80_GROUP_REGROUP_VOICE_CHANNEL_USER_ABBREVIATED ||
+            opcode == MacOpcode.MOTOROLA_83_GROUP_REGROUP_VOICE_CHANNEL_UPDATE ||
+            opcode == MacOpcode.PHASE1_88_UNKNOWN_LCCH_OPCODE ||
+            opcode == MacOpcode.PHASE1_90_GROUP_REGROUP_VOICE_CHANNEL_USER_ABBREVIATED)
         {
             return opcode.getLength();
         }
-    }
-
-    /**
-     * Checks to see if the opcode is a vendor opcode and returns the correct vendor version of the opcode.
-     * @param opcode to check
-     * @param message that possibly contains a vendor identifier
-     * @param index to the start of the mac structure in this message
-     * @return original opcode or the vendor opcode when appropriate.
-     */
-    private static MacOpcode checkVendorOpcode(MacOpcode opcode, CorrectedBinaryMessage message, int index)
-    {
-        if(opcode == MacOpcode.VENDOR_PARTITION_2_UNKNOWN_OPCODE)
+        if(vendor)
         {
-            Vendor vendor = MacStructureVendor.getVendor(message, index);
-            int opcodeNumber = MacStructure.getOpcodeNumber(message, index);
-            return MacOpcode.fromValue(opcodeNumber, vendor);
+            if(offset + 24 > end) return -1;
+            int declared = MacStructureVendor.getLength(message, offset);
+            if((opcode == MacOpcode.MOTOROLA_A1_PTT_LOCATION || opcode == MacOpcode.L3HARRIS_AA_GPS_LOCATION) &&
+                (message.get(offset + 16) || message.get(offset + 17))) return -1;
+            if(declared < 3 || offset + declared * 8 > end) return -1;
+            //APX receive advances are context-specific. Only the explicit standard 13-octet A4 is qualified here.
+            if(opcode == MacOpcode.MOTOROLA_A4_GROUP_REGROUP_CHANNEL_GRANT_EXPLICIT && declared != 13) return -1;
+            if(opcode == MacOpcode.MOTOROLA_81_GROUP_REGROUP_ADD || opcode == MacOpcode.MOTOROLA_89_GROUP_REGROUP_DELETE)
+            {
+                return declared >= 7 && declared <= 17 && (declared & 1) == 1 ? declared : -1;
+            }
+            //TIA-102.BBAD-A §3.91: never turn a partial member into a patch-state change.
+            if(opcode == MacOpcode.L3HARRIS_B0_GROUP_REGROUP_EXPLICIT_ENCRYPTION_COMMAND)
+            {
+                if(declared < 11 || declared > 17) return -1;
+                boolean group = message.get(offset + 25);
+                return group ? ((declared & 1) == 1 ? declared : -1) :
+                    (declared == 11 || declared == 14 || declared == 17 ? declared : -1);
+            }
+            if(opcode == MacOpcode.MOTOROLA_82_ACTIVE_GROUP_RADIOS_130)
+                return declared == 7 || declared == 10 || declared == 14 || declared == 17 ? declared : -1;
+            if(opcode == MacOpcode.MOTOROLA_8F_ACTIVE_GROUP_RADIOS_143)
+                return declared == 4 || declared == 8 || declared == 11 || declared == 15 || declared == 18 ? declared : -1;
+            if(opcode == MacOpcode.MOTOROLA_BF_ACTIVE_GROUP_RADIOS_191)
+                return declared == 3 || declared == 5 ? declared : -1;
+            if(opcode.isVariableLength() || opcode.isUnknownLength()) return declared;
+            return declared == opcode.getLength() ? declared : -1;
         }
-
-        return opcode;
+        if(opcode.isVariableLength())
+        {
+            if(offset + 16 > end) return -1;
+            int length = MacStructureVariableLength.getLength(message, offset);
+            return length >= 2 ? length : -1;
+        }
+        return opcode.isUnknownLength() || opcode.getValue() < 0 ? -1 : opcode.getLength();
     }
 
     /**
@@ -365,8 +373,9 @@ public class MacMessageFactory
      */
     public static MacStructure createMacStructure(CorrectedBinaryMessage message, int offset)
     {
-        MacOpcode opcode = MacStructure.getOpcode(message, offset);
-        return createMacStructure(message, offset, opcode);
+        if(offset < 0 || offset + 8 > message.size())
+            return opaque(message, Math.max(0, Math.min(offset, message.size())), message.size(), "missing opcode");
+        return createMacStructure(message, offset, MacStructure.getOpcode(message, offset));
     }
 
     /**
@@ -377,6 +386,21 @@ public class MacMessageFactory
      * @return MAC structure parser
      */
     public static MacStructure createMacStructure(CorrectedBinaryMessage message, int offset, MacOpcode opcode)
+    {
+        if(offset < 0 || offset + 8 > message.size())
+            return opaque(message, Math.max(0, Math.min(offset, message.size())), message.size(), "missing opcode");
+        //Dispatch uses the on-wire manufacturer even when a caller supplies a tentative opcode.
+        opcode = MacStructure.getOpcode(message, offset);
+        int length = getLength(opcode, message, offset, message.size());
+        if(opcode == MacOpcode.TDMA_00_NULL_INFORMATION_MESSAGE) length = 1;
+        if(length <= 0 || offset + length * 8 > message.size())
+            return opaque(message, offset, message.size(), "unresolved or invalid structure extent");
+        CorrectedBinaryMessage bounded = message.getSubMessage(0, offset + length * 8);
+        bounded.setCorrectedBitCount(message.getCorrectedBitCount());
+        return createParser(bounded, offset, opcode);
+    }
+
+    private static MacStructure createParser(CorrectedBinaryMessage message, int offset, MacOpcode opcode)
     {
         switch(opcode)
         {
@@ -596,16 +620,29 @@ public class MacMessageFactory
                 return new MotorolaGroupRegroupDeleteCommand(message, offset);
             case MOTOROLA_8B_TDMA_DATA_CHANNEL:
                 return new MotorolaTDMADataChannel(message, offset);
+            case MOTOROLA_8C_CHANNEL_INVENTORY_EXPLICIT:
+            case MOTOROLA_8E_CHANNEL_INVENTORY_REMOVE:
+            case MOTOROLA_98_CHANNEL_INVENTORY_REMOVE_IMPLICIT:
+                return new MotorolaChannelInventory(message, offset);
+            case MOTOROLA_9C_SITE_METADATA:
+                return new MotorolaSiteMetadata(message, offset);
+            case MOTOROLA_9D_FOREIGN_BAND_PLAN:
+                return new MotorolaForeignBandPlan(message, offset);
+            case MOTOROLA_9E_FOREIGN_CHANNEL:
+                return new MotorolaForeignChannel(message, offset);
             case MOTOROLA_8F_ACTIVE_GROUP_RADIOS_143:
                 return new MotorolaActiveGroupRadiosOpcode143_x8F(message, offset);
             case MOTOROLA_BF_ACTIVE_GROUP_RADIOS_191:
                 return new MotorolaActiveGroupRadiosOpcode191_xBF(message, offset);
             case MOTOROLA_91_TALKER_ALIAS_HEADER:
                 return new MotorolaTalkerAliasHeader(message, offset);
+            case MOTOROLA_92_TALKER_ALIAS_DATA_BLOCK:
             case MOTOROLA_95_TALKER_ALIAS_DATA_BLOCK:
                 return new MotorolaTalkerAliasDataBlock(message, offset);
             case MOTOROLA_A0_GROUP_REGROUP_VOICE_CHANNEL_USER_EXTENDED:
                 return new MotorolaGroupRegroupVoiceChannelUserExtended(message, offset);
+            case MOTOROLA_A1_PTT_LOCATION:
+                return new MotorolaPttLocation(message, offset);
             case MOTOROLA_A3_GROUP_REGROUP_CHANNEL_GRANT_IMPLICIT:
                 return new MotorolaGroupRegroupChannelGrantImplicit(message, offset);
             case MOTOROLA_A4_GROUP_REGROUP_CHANNEL_GRANT_EXPLICIT:
@@ -620,28 +657,6 @@ public class MacMessageFactory
                 return new MotorolaAcknowledgeResponse(message, offset);
 
             case VENDOR_PARTITION_2_UNKNOWN_OPCODE:
-                Vendor vendor = MacStructureVendor.getVendor(message, offset);
-                int opcodeNumber = MacStructure.getOpcodeNumber(message, offset);
-
-                //L3Harris GPS seems to have an extra octet (0x80) where the opcode should be and the true opcode 0xAA is
-                //possibly one byte to the right... adjust for this.
-                if(vendor == Vendor.V170 && opcodeNumber == 0x80)
-                {
-                    Vendor candidateVendor = MacStructureVendor.getVendor(message, offset + 8);
-
-                    if(candidateVendor == Vendor.HARRIS)
-                    {
-                        return createMacStructure(message, offset + 8, MacOpcode.L3HARRIS_AA_GPS_LOCATION);
-                    }
-                }
-
-                MacOpcode vendorOpcode = MacOpcode.fromValue(opcodeNumber, vendor);
-
-                if(vendorOpcode != MacOpcode.VENDOR_PARTITION_2_UNKNOWN_OPCODE)
-                {
-                    return createMacStructure(message, offset, vendorOpcode);
-                }
-
                 return new UnknownVendorMessage(message, offset);
         }
 

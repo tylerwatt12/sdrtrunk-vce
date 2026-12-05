@@ -34,39 +34,38 @@ class MotorolaTalkerAliasAssemblerTest
     }
 
     @Test
-    void orphanBodyCannotBeReplayedByALaterHeaderWithTheSameSequence()
+    void earlyBodyCanCompleteWhenItsMatchingHeaderArrives()
     {
-        MotorolaTalkerAliasAssembler assembler = new MotorolaTalkerAliasAssembler(1);
-        for(int number = 1; number <= 3; number++)
-            assertFalse(assembler.add(block(number), 1_000 + number));
-        assertFalse(assembler.add(header(), 2_000));
-        assertTrue(addAllBlocks(assembler, 2_100).isValid());
-    }
-
-    @Test
-    void everyHeaderStartsANewBodyEvenWhenItsSequenceRepeats()
-    {
-        MotorolaTalkerAliasAssembler assembler = new MotorolaTalkerAliasAssembler(1);
-        assembler.add(header(), 1_000);
-        assembler.add(block(1), 1_100);
-        assembler.add(header(), 2_000);
-        assertFalse(assembler.add(block(2), 2_100));
-        assertFalse(assembler.add(block(3), 2_200));
-        assertTrue(assembler.add(block(1), 2_300));
+        var assembler = new MotorolaTalkerAliasAssembler(1);
+        for(int number = 1; number <= 3; number++) assertFalse(assembler.add(block(number), 1_000 + number));
+        assertTrue(assembler.add(header(), 2_000));
         assertTrue(assembler.assemble().isValid());
     }
 
     @Test
-    void completedBodyIsConsumedOnceAndAFreshRepeatedSequenceRemainsValid()
+    void anIdenticalRepeatedHeaderPreservesItsBody()
     {
-        MotorolaTalkerAliasAssembler assembler = new MotorolaTalkerAliasAssembler(1);
-        for(int repeat = 0; repeat < 2; repeat++)
-        {
-            assertFalse(assembler.add(header(), 1_000 + repeat * 1_000));
-            assertTrue(addAllBlocks(assembler, 1_100 + repeat * 1_000).isValid());
-            assertThrows(IllegalStateException.class, assembler::assemble);
-            assertFalse(assembler.add(block(3), 1_200 + repeat * 1_000));
-        }
+        var assembler = new MotorolaTalkerAliasAssembler(1);
+        assembler.add(header(), 1_000);
+        assembler.add(block(1), 1_100);
+        assertFalse(assembler.add(header(), 2_000));
+        assertFalse(assembler.add(block(2), 2_100));
+        assertTrue(assembler.add(block(3), 2_200));
+        assertTrue(assembler.assemble().isValid());
+    }
+
+    @Test
+    void completedBodyIsConsumedOnceAndRepeatedCompletionNeedsANewContext()
+    {
+        var assembler = new MotorolaTalkerAliasAssembler(1);
+        assembler.add(header(), 1000);
+        assertTrue(addAllBlocks(assembler, 1100).isValid());
+        assertThrows(IllegalStateException.class, assembler::assemble);
+        assembler.add(header(), 2000);
+        for(int number = 1; number <= 3; number++) assertFalse(assembler.add(block(number), 2100));
+        assembler.reset();
+        assembler.add(header(), 3000);
+        assertTrue(addAllBlocks(assembler, 3100).isValid());
     }
 
     @Test
@@ -96,8 +95,9 @@ class MotorolaTalkerAliasAssemblerTest
         assertFalse(first.add(block(3), 1_400));
         assertTrue(second.add(block(1), 1_300));
         assertTrue(second.assemble().isValid());
-        first.add(header(), 2_000);
-        assertTrue(addAllBlocks(first, 2_100).isValid());
+        assertFalse(first.add(header(), 2_000));
+        assertTrue(first.add(block(1), 2_100));
+        assertTrue(first.assemble().isValid());
     }
 
     @Test
@@ -131,8 +131,8 @@ class MotorolaTalkerAliasAssemblerTest
         assembler.add(header(), 3_000);
         assertFalse(assembler.add(new MotorolaTalkerAliasDataBlock(new CorrectedBinaryMessage(40), 0), 3_100));
         for(int number = 1; number <= 3; number++) assertFalse(assembler.add(block(number), 13_001));
-        assembler.add(header(), 20_000);
-        assertTrue(addAllBlocks(assembler, 20_100).isValid());
+        assembler.add(header(), 24_000);
+        assertTrue(addAllBlocks(assembler, 24_100).isValid());
     }
 
     @Test
@@ -146,8 +146,8 @@ class MotorolaTalkerAliasAssemblerTest
         conflict.flip(38);
         assertFalse(assembler.add(new MotorolaTalkerAliasDataBlock(conflict, 0), 1_300));
         for(int number = 1; number <= 3; number++) assertFalse(assembler.add(block(number), 1_400));
-        assembler.add(header(), 2_000);
-        assertTrue(addAllBlocks(assembler, 2_100).isValid());
+        assertTrue(assembler.add(header(), 2_000));
+        assertTrue(assembler.assemble().isValid());
     }
 
     @Test
@@ -155,11 +155,12 @@ class MotorolaTalkerAliasAssemblerTest
     {
         MotorolaTalkerAliasAssembler assembler = new MotorolaTalkerAliasAssembler(1);
         CorrectedBinaryMessage unsupported = header().getMessage();
-        unsupported.load(48, 8, 2);
+        unsupported.load(48, 8, 3);
         assertFalse(assembler.add(new MotorolaTalkerAliasHeader(unsupported, 0), 1_000));
-        for(int number = 1; number <= 3; number++) assertFalse(assembler.add(block(number), 1_100));
-        assembler.add(header(), 2_000);
-        assertTrue(addAllBlocks(assembler, 2_100).isValid());
+        var complete = addAllBlocks(assembler, 1_100);
+        assertTrue(complete.isValid());
+        assertEquals(null, complete.getAlias());
+        assertEquals(null, complete.getRadio());
     }
 
     private static MotorolaTalkerAliasComplete addAllBlocks(MotorolaTalkerAliasAssembler assembler, long timestamp)
@@ -177,6 +178,7 @@ class MotorolaTalkerAliasAssemblerTest
         message.load(40, 8, 3);
         message.load(48, 8, 1);
         message.load(64, 4, 4);
+        message.load(68, 4, (64 + 3 * 100 + 7) / 8 - PAYLOAD.length() / 2);
         message.load(72, CorrectedBinaryMessage.loadHex(PAYLOAD).getSubMessage(0, 64));
         return new MotorolaTalkerAliasHeader(message, 0);
     }

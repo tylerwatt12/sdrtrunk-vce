@@ -326,7 +326,7 @@ public final class TopicAlertService implements AutoCloseable
             if(encryptionState.isKnown()) add(facts, "encrypted", Boolean.toString(encryptionState.isEncrypted()));
         }
         else if(isVoiceCall(type)) add(facts, "encrypted", Boolean.toString(DecodeEventType.VOICE_CALLS_ENCRYPTED.contains(type)));
-        if(type == DecodeEventType.EMERGENCY) add(facts, "emergency", "true");
+        if(type == DecodeEventType.EMERGENCY || type == DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED) add(facts, "emergency", "true");
         String servingKey = view.alertFacts() != null && view.alertFacts().systemKey() != null ? view.alertFacts().systemKey() : view.servingSystemKey();
         parties(facts, view.fromParty(), true, servingKey); parties(facts, view.toParty(), false, servingKey);
         add(facts, "radio_name", view.fromAliases()); add(facts, "talkgroup_name", view.toAliases());
@@ -343,7 +343,7 @@ public final class TopicAlertService implements AutoCloseable
             //Historical assignment cannot relabel a new event from a restarted or retuned receiver.
             if(system != null && system.lastSeenMs() >= view.timeStartMs()) add(facts, "system_key", system.systemKey());
         }
-        String trigger = type == DecodeEventType.EMERGENCY ? "emergency" : type == DecodeEventType.PAGE || type == DecodeEventType.CALL_ALERT ? "paging" :
+        String trigger = (type == DecodeEventType.EMERGENCY || type == DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED) ? "emergency" : type == DecodeEventType.PAGE || type == DecodeEventType.CALL_ALERT ? "paging" :
             type == DecodeEventType.AFFILIATE ? "affiliation" : isVoiceCall(type) ? "call" :
             DecodeEventType.COMMANDS.contains(type) ? "command" : "event";
         String sourceCallUuid = SourceCallReference.fromToken(view.alertFacts().activityCallToken());

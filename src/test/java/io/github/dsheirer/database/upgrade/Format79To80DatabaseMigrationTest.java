@@ -36,9 +36,9 @@ class Format79To80DatabaseMigrationTest
                 SqliteSchemaValidator.fingerprint(connection));
             new Format79To80DatabaseMigration().migrate(connection);
             DatabaseFormatCatalog.stampForMigration(connection, 80);
-            DatabaseFormatCatalog.requireCurrent(connection);
+            assertEquals(80, DatabaseFormatCatalog.inspect(connection).version());
             connection.commit();
         }
-        ConfigurationHistoryDatabase.validatePair(database);
+        ConfigurationHistoryDatabase.validatePairIdentity(database);
     }
 }

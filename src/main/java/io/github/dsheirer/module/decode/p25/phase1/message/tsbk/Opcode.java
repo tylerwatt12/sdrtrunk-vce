@@ -186,9 +186,13 @@ public enum Opcode
     MOTOROLA_OSP_UNKNOWN(-1, "MOTOROLA OSP UNKNOWN OPCODE", "MOTOROLA OSP UNKNOWN OPCODE"),
 
     //Vendor: L3Harris, Inbound Service Packet (ISP)
+    HARRIS_ISP_REPEATER_ACTIVATION_REQUEST(43, "HARRIS REPEATER ACTIVATE", "HARRIS REPEATER ACTIVATION REQUEST"),
+    HARRIS_ISP_REPEATER_AVAILABILITY_REQUEST(44, "HARRIS REPEATER QUERY", "HARRIS REPEATER AVAILABILITY REQUEST"),
     HARRIS_ISP_UNKNOWN(-1, "HARRIS ISP UNKNOWN OPCODE", "HARRIS ISP UNKNOWN OPCODE"),
 
     //Vendor: L3Harris, Outbound Service Packet (OSP)
+    HARRIS_OSP_EMERGENCY_CANCELLATION(34, "HARRIS EMERGENCY CANCEL", "HARRIS EMERGENCY CANCELLATION"),
+    HARRIS_OSP_REPEATER_AVAILABILITY_RESPONSE(44, "HARRIS REPEATER RESPONSE", "HARRIS REPEATER AVAILABILITY RESPONSE"),
     HARRIS_OSP_GRG_EXENC_CMD(48, "HARRIS REGROUP", "HARRIS GROUP REGROUP COMMAND WITH EXPLICIT ENCRYPTION"),
     HARRIS_OSP_UNKNOWN(-1, "HARRIS OSP UNKNOWN OPCODE", "HARRIS OSP UNKNOWN OPCODE"),
 
@@ -305,7 +309,8 @@ public enum Opcode
     /**
      * Harris opcodes
      */
-    public static final Set<Opcode> HARRIS = Set.copyOf(EnumSet.of(HARRIS_ISP_UNKNOWN, HARRIS_OSP_GRG_EXENC_CMD,
+    public static final Set<Opcode> HARRIS = Set.copyOf(EnumSet.of(HARRIS_ISP_REPEATER_ACTIVATION_REQUEST, HARRIS_ISP_REPEATER_AVAILABILITY_REQUEST,
+            HARRIS_OSP_EMERGENCY_CANCELLATION, HARRIS_OSP_REPEATER_AVAILABILITY_RESPONSE, HARRIS_ISP_UNKNOWN, HARRIS_OSP_GRG_EXENC_CMD,
             HARRIS_OSP_UNKNOWN));
 
     /**
@@ -429,10 +434,17 @@ public enum Opcode
             case HARRIS:
                 if(direction == Direction.INBOUND)
                 {
-                    return HARRIS_ISP_UNKNOWN;
+                    return switch(value)
+                    {
+                        case 0x2B -> HARRIS_ISP_REPEATER_ACTIVATION_REQUEST;
+                        case 0x2C -> HARRIS_ISP_REPEATER_AVAILABILITY_REQUEST;
+                        default -> HARRIS_ISP_UNKNOWN;
+                    };
                 }
                 else
                 {
+                    if(value == 0x22) return HARRIS_OSP_EMERGENCY_CANCELLATION;
+                    if(value == 0x2C) return HARRIS_OSP_REPEATER_AVAILABILITY_RESPONSE;
                     if(value == 48)
                     {
                         return HARRIS_OSP_GRG_EXENC_CMD;
@@ -469,6 +481,8 @@ public enum Opcode
                             return MOTOROLA_OSP_TRAFFIC_CHANNEL_ID;
                         case 0x07:
                             return MOTOROLA_OSP_DENY_RESPONSE;
+                        case 0x08:
+                            return MOTOROLA_OSP_ACKNOWLEDGE_RESPONSE;
                         case 0x09:
                             return MOTOROLA_OSP_SYSTEM_LOADING;
                         case 0x0A:

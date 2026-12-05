@@ -543,6 +543,7 @@ class MigrationContentTest
                 while(rows.next())
                 {
                     if(convertedFields && CurrentFormatTestDatabase.retiredNotificationRow(table, rows)) continue;
+                    if(convertedFields && CurrentFormatTestDatabase.addedMessageDefinition(table, rows)) continue;
                     if(convertedFields && table.equals("application_settings") &&
                         (rows.getString("key").equals("setup_wizard") ||
                             rows.getString("key").equals("receiver.nicknames") && rows.getString("settings_json").equals("{}") ||

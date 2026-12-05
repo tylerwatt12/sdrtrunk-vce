@@ -56,7 +56,7 @@ public final class ActivityMessageCatalog
         "CALL", "CALL_ENCRYPTED", "CALL_GROUP", "CALL_GROUP_ENCRYPTED", "CALL_PATCH_GROUP", "CALL_PATCH_GROUP_ENCRYPTED",
         "CALL_INTERCONNECT", "CALL_INTERCONNECT_ENCRYPTED", "CALL_UNIT_TO_UNIT", "CALL_UNIT_TO_UNIT_ENCRYPTED",
         "CALL_ALERT", "CANCEL_CALL", "CELLOCATOR", "COMMAND", "DATA_CALL", "DATA_CALL_ENCRYPTED", "DATA_PACKET",
-        "DENIAL", "DEREGISTER", "DYNAMIC_REGROUP", "EMERGENCY", "GPS", "ICMP_PACKET", "IP_PACKET", "LRRP", "PAGE",
+        "DENIAL", "DEREGISTER", "DYNAMIC_REGROUP", "EMERGENCY", "EMERGENCY_ALARM_ACKNOWLEDGED", "GPS", "ICMP_PACKET", "IP_PACKET", "LRRP", "PAGE",
         "QUERY", "REGISTER", "REMOTE_MONITOR", "REQUEST", "RESPONSE", "SDM", "STATUS", "UDP_PACKET", "UNKNOWN_PACKET",
         "RADIO_CHECK", "RADIO_DETACH", "RADIO_DETACH_ACK", "RADIO_INHIBIT", "RADIO_UNINHIBIT", "RADIO_INHIBIT_ACK",
         "RADIO_UNINHIBIT_ACK", "TONE");
@@ -70,7 +70,7 @@ public final class ActivityMessageCatalog
             VALUES(?,?,?,?,?,?,?,?,?)
             """))
         {
-            for(Definition definition: definitions())
+            for(Definition definition: definitions().stream().filter(d -> !d.kind().equals("EVENT") || d.code() <= 78).toList())
             {
                 insert.setString(1, definition.kind()); insert.setInt(2, definition.code());
                 insert.setString(3, definition.name()); insert.setString(4, definition.label());
@@ -79,6 +79,21 @@ public final class ActivityMessageCatalog
                 insert.setInt(9, definition.code()); insert.addBatch();
             }
             insert.executeBatch();
+        }
+    }
+
+    /** Fresh creation and the adjacent format-80 migration only; historical definitions retain their names. */
+    static void addEmergencyAcknowledgment(Connection connection, String schema) throws SQLException
+    {
+        if(!List.of("main", "activity").contains(schema)) throw new SQLException("Unknown Activity catalogue schema");
+        Definition definition = definitions().stream().filter(d -> d.kind().equals("EVENT") && d.code() == 79)
+            .findFirst().orElseThrow();
+        try(var insert = connection.prepareStatement("INSERT INTO " + schema + ".activity_message_type" +
+            "(definition_kind,code,name,label,meaning,p25,dmr,nxdn,sort_order) VALUES('EVENT',?,?,?,?,1,0,0,?)"))
+        {
+            insert.setInt(1, definition.code()); insert.setString(2, definition.name());
+            insert.setString(3, definition.label()); insert.setString(4, definition.meaning());
+            insert.setInt(5, definition.code()); insert.executeUpdate();
         }
     }
 
@@ -132,10 +147,19 @@ public final class ActivityMessageCatalog
     public static void validate(Connection connection, String schema) throws SQLException
     {
         if(!List.of("main", "activity").contains(schema)) throw new SQLException("Unknown Activity catalogue schema");
+        String version = io.github.dsheirer.database.ConfigurationHistorySchema.metadata(connection, schema,
+            io.github.dsheirer.database.upgrade.DatabaseFormatCatalog.FORMAT_VERSION_KEY);
+        // Historical creators and adjacent migrations keep their frozen catalogue until step 80 -> 81.
+        validate(connection, schema, version != null && Integer.parseInt(version) < 81 ? 78 : 79);
+    }
+
+    public static void validate(Connection connection, String schema, int maximumEventCode) throws SQLException
+    {
+        if(!List.of("main", "activity").contains(schema)) throw new SQLException("Unknown Activity catalogue schema");
         SqliteSchemaValidator.validateDefinitions(connection,
             List.of(new SqliteSchemaValidator.Definition("table", "activity_message_type", SQL)), schema);
         Map<String,String> expected = new LinkedHashMap<>();
-        for(Definition definition: definitions())
+        for(Definition definition: definitions().stream().filter(d -> !d.kind().equals("EVENT") || d.code() <= maximumEventCode).toList())
             expected.put(definition.kind() + ":" + definition.code(), definition.name());
         Map<String,String> actual = new LinkedHashMap<>();
         for(Map<String,Object> definition: read(connection, schema))
@@ -260,6 +284,8 @@ public final class ActivityMessageCatalog
             case "RADIO_CHECK" -> actionText("CHECK");
             case "RADIO_REGISTRATION_SERVICE" -> text("Radio registration service", "A radio registration service packet was decoded.");
             case "REGISTER_ESN" -> text("Radio serial number", "A radio serial-number registration message was decoded.");
+            case "EMERGENCY_ALARM_ACKNOWLEDGED" -> text("Emergency alarm acknowledged",
+                "The network acknowledged an emergency alarm request for this radio. This is not a direct observation of the button press or an emergency voice call.");
             case "RESPONSE" -> text("Other response", "A response was decoded without a more specific operation or result.");
             case "RESPONSE_PACKET" -> text("Response packet", "A data response packet was decoded.");
             case "SDM" -> text("Short data", "A short data message was decoded.");

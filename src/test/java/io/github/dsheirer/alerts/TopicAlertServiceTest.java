@@ -23,6 +23,24 @@ class TopicAlertServiceTest
     private static final String CHANNEL = "00000000-0000-4000-8000-000000000001";
     private static final long START = Instant.parse("2026-10-13T12:00:00Z").toEpochMilli();
 
+    @Test void emergencyRuleMatchesAlarmAcknowledgmentButNotAnOrdinaryAcknowledgment() throws Exception
+    {
+        var rule = new AlertRule("r", "Emergency monitoring", "fire", true, "emergency", "", "", CHANNEL, "APCO25",
+            AlertRule.Condition.all(), AlertRule.Timing.immediate(), AlertRule.Schedule.always(), 0, "rule", false,
+            "{event_type}", "{details}", "details");
+        try(var service = configured(new AtomicLong(START), rule))
+        {
+            for(String type : List.of("ACKNOWLEDGE", "EMERGENCY_ALARM_ACKNOWLEDGED"))
+            {
+                service.receiveEventView(new DecodeEventViewService.EventView(type, CHANNEL, START, 0,
+                    type, type, "emergencies", "", "", "7317", "", "", 851000000L, null,
+                    "Network acknowledgment", "APCO25", 0));
+                service.drain();
+                assertEquals(type.equals("ACKNOWLEDGE") ? 0 : 1, service.history(null, 100, 0).get("total"));
+            }
+        }
+    }
+
     @Test void decodedConventionalNxdnGroupZeroMatchesAnExactTalkgroupRule() throws Exception
     {
         var decoded = NXDNConventionalCallFixture.decodeGroupCall(AliasList.empty("NXDN"), 0, 0);

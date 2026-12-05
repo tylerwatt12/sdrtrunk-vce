@@ -61,14 +61,14 @@ import java.util.List;
  * count ID, ranging from 1 to 7.  The next nibble in the continuation messages seems to be a continuation message
  * sequence number to let you know that the continuation messages are all part of the same sequence.
  *
- * The reprogramming payload sequence starts by sending the full SUID for the radio (BEE00.2AE.E67852).
+ * The format-1 content starts by sending the full SUID for the radio (BEE00.2AE.E67852).
  */
 public class LCMotorolaTalkerAliasHeader extends LinkControlWord
 {
     private static final IntField TALKGROUP = IntField.length16(OCTET_2_BIT_16);
     private static final IntField BLOCK_COUNT = IntField.length8(OCTET_4_BIT_32);
-    private static final IntField FORMAT = IntField.length8(OCTET_5_BIT_40); //Value 1 observed - unicode?
-    private static final IntField UNKNOWN = IntField.length8(OCTET_6_BIT_48); //Always 0x00
+    private static final IntField FORMAT = IntField.length8(OCTET_5_BIT_40); //Full content format; its low bit selects continuation kind.
+    private static final IntField UNKNOWN = IntField.length8(OCTET_6_BIT_48); //Auxiliary octet; nonzero values remain valid.
     private static final IntField SEQUENCE = IntField.length4(OCTET_7_BIT_56);
     private APCO25Talkgroup mTalkgroup;
     private List<Identifier> mIdentifiers;
@@ -106,6 +106,29 @@ public class LCMotorolaTalkerAliasHeader extends LinkControlWord
         return sb.toString();
     }
 
+    /** APX public reference 1.0, section 5.5: kind and trailer are independent of content format. */
+    public int getContinuationKind() { return getFormatValue() & 1; }
+    public int getTrailerLength() { return getMessage().getInt(60, 62); }
+
+    public boolean hasValidHeaderCrc()
+    {
+        return getMessage().size() == 72 && calculateHeaderCrc(getMessage()) == getMessage().getInt(63, 71);
+    }
+
+    /** CRC-9 protects the header separately from outer FEC and assembled content CRC-16. */
+    public static int calculateHeaderCrc(CorrectedBinaryMessage message)
+    {
+        int crc = 0;
+        for(int bit = 0; bit < 135; bit++)
+        {
+            boolean value = bit < 7 || bit >= 71 || bit == 70 || message.get(bit - 7);
+            int feedback = ((crc >>> 8) & 1) ^ (value ? 1 : 0);
+            crc = (crc << 1) & 0x1FF;
+            if(feedback != 0) crc ^= 0x59;
+        }
+        return crc ^ 0x1FF;
+    }
+
     /**
      * Talkgroup
      */
@@ -128,7 +151,7 @@ public class LCMotorolaTalkerAliasHeader extends LinkControlWord
 
         if(format == 1)
         {
-            return "1-UNICODE"; //best guess
+            return "1-RADIO ALIAS";
         }
         else
         {
@@ -136,7 +159,7 @@ public class LCMotorolaTalkerAliasHeader extends LinkControlWord
         }
     }
 
-    /** Raw format value; only the observed Unicode format 1 is decoded. */
+    /** Raw format value; exact format 1 carries the transformed radio alias. */
     public int getFormatValue()
     {
         return getInt(FORMAT);

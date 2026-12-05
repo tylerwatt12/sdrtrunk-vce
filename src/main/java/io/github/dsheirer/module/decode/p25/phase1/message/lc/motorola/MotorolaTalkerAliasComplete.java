@@ -61,6 +61,10 @@ public class MotorolaTalkerAliasComplete extends TimeslotMessage
     private static final IntField SUID_ID = IntField.length24(OCTET_4_BIT_32);
     private static final int ENCODED_ALIAS_START = OCTET_7_BIT_56;
     private final int mEncodedAliasBytes;
+    private final int mFormat;
+    private final boolean mPayloadCrcValid;
+    private final int mPayloadCrc;
+    private final MotorolaStructuredText mStructuredText;
 
     private APCO25Talkgroup mTalkgroup;
     private APCO25FullyQualifiedRadioIdentifier mRadio;
@@ -82,21 +86,33 @@ public class MotorolaTalkerAliasComplete extends TimeslotMessage
     public MotorolaTalkerAliasComplete(CorrectedBinaryMessage message, APCO25Talkgroup talkgroup, int sequence,
                                        int timeslot, long timestamp, Protocol protocol)
     {
+        this(message, talkgroup, sequence, timeslot, timestamp, protocol, 1, 0);
+    }
+
+    public MotorolaTalkerAliasComplete(CorrectedBinaryMessage message, APCO25Talkgroup talkgroup, int sequence,
+                                       int timeslot, long timestamp, Protocol protocol, int format, int trailerLength)
+    {
         super(message, timeslot, timestamp);
         mTalkgroup = talkgroup;
         mSequence = sequence;
         mProtocol = protocol;
-        int payloadEnd = MotorolaTalkerAliasPayload.findPayloadEnd(message);
-        setValid(payloadEnd >= 0);
-        mEncodedAliasBytes = payloadEnd >= 0 ?
-            (payloadEnd - ENCODED_ALIAS_START - MotorolaTalkerAliasPayload.CRC_BITS) / 8 : 0;
-        if(payloadEnd >= 0)
-        {
-            message.setSize(payloadEnd);
-            //Encoding validity must be established before any consumer can accept this observation.
-            if(decodeAlias() == null) setValid(false);
-        }
+        mFormat = format;
+        int payloadEnd = MotorolaTalkerAliasPayload.findPayloadEnd(message, trailerLength);
+        mPayloadCrcValid = payloadEnd >= 0;
+        setValid(mPayloadCrcValid);
+        int crcOffset = payloadEnd >= 0 ? payloadEnd / 8 - 2 : -1;
+        mPayloadCrc = crcOffset >= 0 ? (MotorolaTalkerAliasPayload.byteAt(message, crcOffset) << 8) |
+            MotorolaTalkerAliasPayload.byteAt(message, crcOffset + 1) : -1;
+        mEncodedAliasBytes = format == 1 && crcOffset >= 9 ? (crcOffset - 7) & ~1 : 0;
+        mStructuredText = format == 0 && payloadEnd >= 0 ? MotorolaStructuredText.decode(message, crcOffset) : null;
+        if(payloadEnd >= 0 && ((format == 1 && decodeAlias() == null) ||
+            (format == 0 && mStructuredText == null))) setValid(false);
     }
+
+    public int getFormatValue() { return mFormat; }
+    public boolean hasValidPayloadCrc() { return mPayloadCrcValid; }
+    public int getPayloadCrc() { return mPayloadCrc; }
+    public MotorolaStructuredText getStructuredText() { return isValid() ? mStructuredText : null; }
 
     public String toString()
     {
@@ -111,6 +127,8 @@ public class MotorolaTalkerAliasComplete extends TimeslotMessage
             sb.append("(CRC FAILED) ");
         }
 
+        if(mFormat == 0) return sb.append("MOTOROLA STRUCTURED TEXT ").append(mStructuredText).toString();
+        if(mFormat != 1) return sb.append("MOTOROLA CONTENT FORMAT ").append(mFormat).toString();
         sb.append("MOTOROLA TALKER ALIAS COMPLETE");
         sb.append(" RADIO:").append(getRadio());
         sb.append(" TG:").append(getTalkgroup());
@@ -253,6 +271,7 @@ public class MotorolaTalkerAliasComplete extends TimeslotMessage
      */
     public APCO25FullyQualifiedRadioIdentifier getRadio()
     {
+        if(mFormat != 1 || !isValid()) return null;
         if(mRadio == null)
         {
             int wacn = getInt(SUID_WACN);
@@ -272,7 +291,7 @@ public class MotorolaTalkerAliasComplete extends TimeslotMessage
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTalkgroup());
-            mIdentifiers.add(getRadio());
+            if(getRadio() != null) mIdentifiers.add(getRadio());
 
             //Only add the alias if it passes the CRC check.
             if(isValid())

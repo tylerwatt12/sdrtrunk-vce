@@ -69,10 +69,11 @@ class TMSPacketTest
 
     @Test void unknownFlagsMalformedAddressesAndUtf16DoNotBecomeText()
     {
-        TMSPacket unsupportedBit6 = packet("0004C000C704");
-        assertFalse(unsupportedBit6.getHeader().isValid());
-        assertEquals(0xC7, unsupportedBit6.getFirstExtensionByte(), "Unresolved bit6 remains available in raw flags");
-        for(String wire : new String[]{"0004C000C704", "0004C0008705", "0004D0008704", "0003BF0080", "0004BF008001", "0003BF0027", "0004BF000700", "0003C00100"})
+        TMSPacket readReceiptText = packet("0004C000C704");
+        assertTrue(readReceiptText.getHeader().isValid());
+        assertTrue(readReceiptText.getHeader().isReadReceiptRequested());
+        assertEquals(0xC7, readReceiptText.getFirstExtensionByte(), "Read-receipt bit remains available in raw flags");
+        for(String wire : new String[]{"0004C0008705", "0004D0008704", "0003BF0080", "0004BF008001", "0003BF0027", "0004BF000700", "0003C00100"})
             assertFalse(packet(wire).getHeader().isValid(), wire);
         for(byte[] body : new byte[][]{{0}, {0, (byte)0xD8}, {0, (byte)0xDC}, {0, (byte)0xD8, 1, 0}})
             assertFalse(new TMSPacket(message(text(body)), 0).getHeader().isValid());
@@ -87,6 +88,27 @@ class TMSPacketTest
         String body = "A".repeat(201);
         assertEquals(body, new TMSPacket(message(text(body.getBytes(StandardCharsets.UTF_16LE))), 0).getTextMessage());
         assertFalse(packet("3030303448004900").getHeader().isValid(), "An old speculative four-ASCII-length form is not an independently qualified format");
+    }
+
+    @Test void publicApxReadReceiptAndResultVectors()
+    {
+        TMSPacket text = packet("0008C0025A00C9044100");
+        assertTrue(text.getHeader().isValid());
+        assertEquals("A", text.getTextMessage());
+        assertTrue(text.getHeader().isReadReceiptRequested());
+        assertEquals(9, text.getSequence());
+        for(String wire : new String[]{"0003F1001F", "0004F1009F60", "0005F1025A0009"})
+        {
+            TMSPacket receipt = packet(wire);
+            assertTrue(receipt.getHeader().isValid(), wire);
+            assertEquals(TMSPacket.Type.READ_RECEIPT, receipt.getType());
+            assertEquals("", receipt.getTextMessage());
+        }
+        assertEquals(TMSPacket.Type.ACKNOWLEDGEMENT, packet("00059F025A0009").getType());
+        assertEquals(TMSPacket.Type.NEGATIVE_ACKNOWLEDGEMENT, packet("0005DF025A0009").getType());
+        assertEquals(TMSPacket.Type.SERVICE_ADVERTISEMENT, packet("00021000").getType());
+        assertFalse(packet("0003F10080").getHeader().isValid());
+        assertFalse(packet("0004F1008001").getHeader().isValid());
     }
 
     private static TMSPacket packet(String hex) { return new TMSPacket(CorrectedBinaryMessage.loadHex(hex), 0); }

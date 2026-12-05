@@ -27,11 +27,11 @@ class MotorolaTalkerAliasPayloadTest
         {
             var raw = bits(vector);
             assertTrue(CRC16.check(raw), vector);
-            assertEquals(raw.size(), MotorolaTalkerAliasPayload.findPayloadEnd(raw));
+            assertEquals(raw.size(), MotorolaTalkerAliasPayload.findPayloadEnd(raw, 0));
             for(MotorolaTalkerAliasComplete complete: new MotorolaTalkerAliasComplete[]{phase1(raw), phase2(raw, 1), phase2(raw, 2)})
             {
                 assertTrue(complete.isValid(), vector);
-                assertEquals(raw.size(), complete.getMessage().size());
+                assertTrue(complete.getMessage().size() >= raw.size());
                 assertEquals("SAMPLE", complete.getAlias().getValue());
                 assertEquals(0xABCDE, complete.getRadio().getWacn());
                 assertEquals(0x111, complete.getRadio().getSystem());
@@ -62,7 +62,7 @@ class MotorolaTalkerAliasPayloadTest
         for(var malformed: new CorrectedBinaryMessage[]{corrupt, truncated, filler, new CorrectedBinaryMessage(80),
             new CorrectedBinaryMessage(MotorolaTalkerAliasPayload.MAXIMUM_PAYLOAD_BITS + 101)})
         {
-            assertEquals(-1, MotorolaTalkerAliasPayload.findPayloadEnd(malformed));
+            assertEquals(-1, MotorolaTalkerAliasPayload.findPayloadEnd(malformed, 0));
             var complete = new MotorolaTalkerAliasComplete(malformed, APCO25Talkgroup.create(101), 7, 0, 1_000,
                 Protocol.APCO25);
             assertFalse(complete.isValid());
@@ -74,14 +74,15 @@ class MotorolaTalkerAliasPayloadTest
     }
 
     @Test
-    void zeroTransportFillerAtEachBitAlignmentDoesNotChangeTheDecodedBoundary()
+    void explicitTrailerCountPlacesTheChecksumAtEveryBitAlignment()
     {
         var raw = bits(ZERO_CRC_WORD);
         for(int padding = 0; padding <= 100; padding++)
         {
             var padded = new CorrectedBinaryMessage(raw.size() + padding);
             padded.load(0, raw);
-            assertEquals(raw.size(), MotorolaTalkerAliasPayload.findPayloadEnd(padded));
+            int trailer = (padded.size() + 7) / 8 - raw.size() / 8;
+            assertEquals(raw.size(), MotorolaTalkerAliasPayload.findPayloadEnd(padded, trailer));
         }
     }
 
@@ -109,6 +110,8 @@ class MotorolaTalkerAliasPayloadTest
         header.load(32, 8, count);
         header.load(40, 8, 1);
         header.load(56, 4, 7);
+        header.load(60, 3, (count * 44 + 7) / 8 - payload.size() / 8);
+        header.load(63, 9, LCMotorolaTalkerAliasHeader.calculateHeaderCrc(header));
         var assembler = new LCMotorolaTalkerAliasAssembler();
         assertFalse(assembler.add(new LCMotorolaTalkerAliasHeader(header), 1_000));
         for(int index = count; index >= 1; index--)
@@ -130,6 +133,7 @@ class MotorolaTalkerAliasPayloadTest
         header.load(40, 8, count);
         header.load(48, 8, 1);
         header.load(64, 4, 7);
+        header.load(68, 4, (64 + count * 100 + 7) / 8 - payload.size() / 8);
         copy(payload, 0, header, 72, 64);
         var assembler = new MotorolaTalkerAliasAssembler(timeslot);
         assertFalse(assembler.add(new MotorolaTalkerAliasHeader(header, 0), 1_000));

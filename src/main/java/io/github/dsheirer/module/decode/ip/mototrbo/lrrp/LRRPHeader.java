@@ -32,7 +32,8 @@ import java.util.List;
 public class LRRPHeader extends Header
 {
     private static final IntField TYPE = IntField.length8(0);
-    private static final IntField LENGTH = IntField.length8(8);
+    private int mPayloadLength;
+    private int mLength = 16;
 
     /**
      * Constructs a parser for a header contained within a binary message starting at the offset.
@@ -43,6 +44,22 @@ public class LRRPHeader extends Header
     public LRRPHeader(BinaryMessage message, int offset)
     {
         super(message, offset);
+        setValid(false);
+        if(offset < 0 || offset + 16 > message.size()) return;
+        long value = 0;
+        for(int index = 1; index <= 3 && offset + (index + 1) * 8 <= message.size(); index++)
+        {
+            int octet = Byte.toUnsignedInt(message.getByte(offset + index * 8));
+            value = (value << 7) | (octet & 0x7F);
+            if((octet & 0x80) == 0)
+            {
+                mLength = (index + 1) * 8;
+                if(value > (message.size() - offset - mLength) / 8) return;
+                mPayloadLength = (int)value;
+                setValid(true);
+                return;
+            }
+        }
     }
 
     /**
@@ -50,7 +67,7 @@ public class LRRPHeader extends Header
      */
     public int getLrrpPacketTypeValue()
     {
-        return getMessage().getInt(TYPE, getOffset());
+        return getOffset() >= 0 && getOffset() + 8 <= getMessage().size() ? getMessage().getInt(TYPE, getOffset()) : -1;
     }
 
     /**
@@ -68,7 +85,7 @@ public class LRRPHeader extends Header
      */
     public int getPayloadLength()
     {
-        return getMessage().getInt(LENGTH, getOffset());
+        return mPayloadLength;
     }
 
     /**
@@ -82,7 +99,7 @@ public class LRRPHeader extends Header
     @Override
     public int getLength()
     {
-        return 16;
+        return mLength;
     }
 
     /**

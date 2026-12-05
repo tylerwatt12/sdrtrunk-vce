@@ -24,6 +24,7 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.AbstractMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
+import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import java.util.List;
 
 /**
@@ -77,7 +78,14 @@ public abstract class MacStructure extends AbstractMessage
      */
     public static MacOpcode getOpcode(CorrectedBinaryMessage message, int offset)
     {
-        return MacOpcode.fromValue(message.getInt(OPCODE, offset));
+        int value = message.getInt(OPCODE, offset);
+        if(value >= 128 && value <= 191)
+        {
+            return offset + 16 <= message.size() ?
+                MacOpcode.fromValue(value, Vendor.fromValue(message.getInt(offset + 8, offset + 15))) :
+                MacOpcode.VENDOR_PARTITION_2_UNKNOWN_OPCODE;
+        }
+        return MacOpcode.fromValue(value);
     }
 
     /**

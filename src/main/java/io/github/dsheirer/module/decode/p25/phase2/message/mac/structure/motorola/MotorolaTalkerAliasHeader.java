@@ -36,8 +36,8 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
 {
     private static final IntField TALKGROUP = IntField.length16(OCTET_4_BIT_24);
     private static final IntField BLOCK_COUNT = IntField.length8(OCTET_6_BIT_40);
-    private static final IntField FORMAT = IntField.length8(OCTET_7_BIT_48); //Value 1 observed - unicode?
-    private static final IntField UNKNOWN = IntField.length8(OCTET_8_BIT_56); //Always 0x00
+    private static final IntField FORMAT = IntField.length8(OCTET_7_BIT_48); //Full content format; its low bit selects continuation kind.
+    private static final IntField UNKNOWN = IntField.length8(OCTET_8_BIT_56); //Auxiliary octet; nonzero values remain valid.
     private static final IntField SEQUENCE = IntField.length4(OCTET_9_BIT_64);
     private static final IntField SOURCE_SUID_WACN = IntField.length20(OCTET_10_BIT_72);
     private static final IntField SOURCE_SUID_SYSTEM = IntField.length12(OCTET_12_BIT_88 + 4);
@@ -76,6 +76,9 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
         return sb.toString();
     }
 
+    public int getContinuationKind() { return getFormatValue() & 1; }
+    public int getTrailerLength() { return getMessage().getInt(getOffset() + 68, getOffset() + 71); }
+
     /**
      * Fragment that is the start of the encoded alias.
      */
@@ -93,7 +96,7 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
 
         if(format == 1)
         {
-            return "1-UNICODE"; //possibly
+            return "1-RADIO ALIAS";
         }
         else
         {
@@ -101,7 +104,7 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
         }
     }
 
-    /** Raw format value; only the observed Unicode format 1 is decoded. */
+    /** Raw format value; exact format 1 carries the transformed radio alias. */
     public int getFormatValue()
     {
         return getInt(FORMAT);
@@ -138,6 +141,7 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
 
     public APCO25FullyQualifiedRadioIdentifier getRadio()
     {
+        if(getFormatValue() != 1) return null;
         if(mRadio == null)
         {
             int wacn = getMessage().getInt(SOURCE_SUID_WACN, getOffset());
@@ -156,7 +160,7 @@ public class MotorolaTalkerAliasHeader extends MacStructureVendor
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTalkgroup());
-            mIdentifiers.add(getRadio());
+            if(getRadio() != null) mIdentifiers.add(getRadio());
         }
 
         return mIdentifiers;

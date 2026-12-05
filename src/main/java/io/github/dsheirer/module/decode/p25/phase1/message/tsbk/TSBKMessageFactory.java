@@ -26,6 +26,8 @@ import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1Interleave;
 import io.github.dsheirer.module.decode.p25.phase1.message.SymbolMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.isp.UnknownHarrisISPMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.L3HarrisRepeaterMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisEmergencyCancellation;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisGroupRegroupExplicitEncryptionCommand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.UnknownHarrisOSPMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.isp.MotorolaExtendedFunctionResponse;
@@ -404,6 +406,13 @@ public class TSBKMessageFactory
                 tsbk = new UnitToUnitVoiceChannelGrantUpdate(dataUnitID, message, nac, timestamp);
                 break;
 
+            case HARRIS_ISP_REPEATER_ACTIVATION_REQUEST, HARRIS_ISP_REPEATER_AVAILABILITY_REQUEST,
+                    HARRIS_OSP_REPEATER_AVAILABILITY_RESPONSE:
+                tsbk = new L3HarrisRepeaterMessage(direction, dataUnitID, message, nac, timestamp);
+                break;
+            case HARRIS_OSP_EMERGENCY_CANCELLATION:
+                tsbk = new L3HarrisEmergencyCancellation(dataUnitID, message, nac, timestamp);
+                break;
             case HARRIS_ISP_UNKNOWN:
                 tsbk = new UnknownHarrisISPMessage(dataUnitID, message, nac, timestamp);
                 break;

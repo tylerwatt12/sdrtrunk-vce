@@ -149,6 +149,61 @@ class P25P2MotorolaTalkerAliasLifecycleTest
         }
     }
 
+    @Test
+    void invalidOrProtectedPduHeadersCannotResetEncryptionSynchronization() throws Exception
+    {
+        var processor = new P25P2MessageProcessor();
+        aliases(processor); //Install the ordinary diagnostic listener.
+        int[] resets = {0};
+        var ess = new io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequenceProcessor(1)
+        {
+            @Override public void reset() { resets[0]++; }
+        };
+        var field = P25P2MessageProcessor.class.getDeclaredField("mESSProcessor1");
+        field.setAccessible(true);
+        field.set(processor, ess);
+        for(int type: new int[]{1, 2, 3, 6})
+        {
+            var pdu = new CorrectedBinaryMessage(180);
+            pdu.load(0, 3, type);
+            pdu.set(7);
+            var protectedMessage = new MacMessage(1, DataUnitID.UNSCRAMBLED_FACCH, pdu, 1000, header());
+            protectedMessage.setValid(false);
+            receive(processor, protectedMessage);
+        }
+        assertEquals(0, resets[0]);
+        boundary(processor, 1, MacPduType.MAC_3_IDLE, 2000);
+        assertEquals(1, resets[0]);
+    }
+
+    @Test
+    void aliasAssemblyRequiresVoiceAssociatedControlAndAnApplicablePdu()
+    {
+        var processor = new P25P2MessageProcessor();
+        var aliases = aliases(processor);
+        for(boolean lcch: new boolean[]{true, false})
+        {
+            var duid = lcch ? DataUnitID.UNSCRAMBLED_LCCH : DataUnitID.UNSCRAMBLED_FACCH;
+            int pduType = lcch ? 4 : 0;
+            receiveOn(processor, header(), duid, pduType, 1000);
+            for(int n = 1; n <= 3; n++) receiveOn(processor, block(n), duid, pduType, 1100 + n);
+            assertTrue(aliases.isEmpty());
+        }
+        receiveOn(processor, header(), DataUnitID.UNSCRAMBLED_SACCH, 4, 2000);
+        for(int n = 1; n <= 3; n++) receiveOn(processor, block(n), DataUnitID.UNSCRAMBLED_SACCH, 4, 2100 + n);
+        assertEquals(1, aliases.size());
+    }
+
+    private static void receiveOn(P25P2MessageProcessor processor, MacStructure structure, DataUnitID duid,
+                                  int pduType, long timestamp)
+    {
+        var pdu = new CorrectedBinaryMessage(180);
+        pdu.load(0, 3, pduType);
+        var message = new MacMessage(1, duid, pdu, timestamp, structure);
+        message.setValid(true);
+        receive(processor, message);
+    }
+
     private static List<MotorolaTalkerAliasComplete> aliases(P25P2MessageProcessor processor)
     {
         List<MotorolaTalkerAliasComplete> aliases = new ArrayList<>();
@@ -176,8 +231,10 @@ class P25P2MotorolaTalkerAliasLifecycleTest
     private static void receive(P25P2MessageProcessor processor, MacStructure structure, int timeslot,
                                 long timestamp, boolean valid)
     {
+        var pdu = new CorrectedBinaryMessage(180);
+        pdu.load(0, 3, 4); //MAC_ACTIVE on a voice associated-control bearer
         MacMessage message = new MacMessage(timeslot, DataUnitID.UNSCRAMBLED_FACCH,
-            new CorrectedBinaryMessage(180), timestamp, structure);
+            pdu, timestamp, structure);
         message.setValid(valid);
         receive(processor, message);
     }
@@ -194,6 +251,7 @@ class P25P2MotorolaTalkerAliasLifecycleTest
         message.load(40, 8, 3);
         message.load(48, 8, 1);
         message.load(64, 4, 4);
+        message.load(68, 4, (64 + 3 * 100 + 7) / 8 - PAYLOAD.length() / 2);
         message.load(72, CorrectedBinaryMessage.loadHex(PAYLOAD).getSubMessage(0, 64));
         return new MotorolaTalkerAliasHeader(message, 0);
     }

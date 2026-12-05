@@ -48,6 +48,8 @@ public class UnknownToken extends Token
         return TokenType.UNKNOWN;
     }
 
+    @Override public int getByteLength() { return mCharacterLength; }
+
     private BinaryMessage getTokenContents()
     {
         return getMessage().getSubMessage(getOffset(), getOffset() + (mCharacterLength * 8));

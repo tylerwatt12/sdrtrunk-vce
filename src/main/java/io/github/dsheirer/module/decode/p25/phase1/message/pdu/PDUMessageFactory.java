@@ -70,6 +70,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.pdu.packet.PacketMess
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.packet.sndcp.SNDCPPacketMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.response.ResponseMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.umbtc.isp.UMBTCTelephoneInterconnectRequestExplicitDialing;
+import io.github.dsheirer.module.decode.p25.phase1.message.pdu.umbtc.MotorolaConventionalLocation;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.TSBKMessageFactory;
 
@@ -299,6 +300,8 @@ public class PDUMessageFactory
      */
     public static P25P1Message createUMBTC(PDUSequence pduSequence, int nac, long timestamp)
     {
+        if(MotorolaConventionalLocation.matches(pduSequence))
+            return new MotorolaConventionalLocation(pduSequence, nac, timestamp);
         Opcode opcode = Opcode.OSP_UNKNOWN;
 
         if(pduSequence.hasDataBlock(0))

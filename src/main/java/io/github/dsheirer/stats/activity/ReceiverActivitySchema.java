@@ -220,6 +220,8 @@ public class ReceiverActivitySchema
         addSourceCallReference(connection);
         addCallDuration(connection);
         upgradeFrom59(connection);
+        ActivityMessageCatalog.addEmergencyAcknowledgment(connection, "main");
+        ActivityMessageSchemaMigration.rebuild(connection, "conventional_activity_summary", emergencySummarySql(true));
         createFreshEncryptionState(connection);
         createBsiTable(connection, "main");
         addPatchRegroupType(connection, "main");
@@ -359,7 +361,7 @@ public class ReceiverActivitySchema
             " INTEGER NOT NULL DEFAULT 0 CHECK(typeof(" + column + ") = 'integer' AND " + column + " >= 0)").toList();
         appendFormat60ActionCounters(connection, "conventional_activity_summary",
             createConventionalActivitySummarySql(EVENT_TYPES),
-            createConventionalActivitySummarySql(ReceiverActivityCodes.eventTypeCodes()), appendedCounters);
+            createConventionalActivitySummarySql(ReceiverActivityCodes.eventTypeCodes().stream().filter(t -> t.code() <= 78).toList()), appendedCounters);
         appendFormat60ActionCounters(connection, "trunked_signaling_activity_bucket",
             createTrunkedSignalingActivityBucketSql(), createTrunkedSignalingActivityBucketSql(), appendedCounters);
         appendFormat60ActionCounters(connection, "conventional_activity_bucket",
@@ -1189,9 +1191,51 @@ public class ReceiverActivitySchema
 
     private static String currentReceiverActivityEventSql()
     {
+        return format80ReceiverActivityEventSql().replace("event_type_code IN (" +
+            eventTypeCodes(ReceiverActivityCodes.eventTypeCodes().stream().filter(t -> t.code() <= 78).toList()) + ")",
+            "event_type_code IN (" + eventTypeCodes(ReceiverActivityCodes.eventTypeCodes()) + ")");
+    }
+
+    private static String format80ReceiverActivityEventSql()
+    {
         return format69ReceiverActivityEventSql().replace("    UNIQUE(id, radio_system_id)",
             "    " + DENIAL_REASON_DEFINITION + ",\n    " + DENIAL_VENDOR_DEFINITION +
                 ",\n    UNIQUE(id, radio_system_id)");
+    }
+
+    /** Widen only the event domain and bounded catalogue; every existing row and index stays in place. */
+    public static void addEmergencyAcknowledgment(Connection connection, String schema) throws SQLException
+    {
+        ActivityMessageSchemaMigration.replaceEventDefinition(connection, schema,
+            format80ReceiverActivityEventSql(), currentReceiverActivityEventSql());
+        ActivityMessageSchemaMigration.replaceTableDefinition(connection, schema, "conventional_activity_summary",
+            emergencySummarySql(false), emergencySummarySql(true));
+        ActivityMessageCatalog.addEmergencyAcknowledgment(connection, schema);
+        // A native schema change also invalidates SQLite's attached-name cache on caller rollback.
+        // Without it, a rolled-back pre-split database can resolve web_user in the private companion.
+        // Retain this exact admitted view: rebuilding from a pre-split template would restore retired joins.
+        String view;
+        try(var statement = connection.createStatement(); var row = statement.executeQuery(
+            "SELECT sql FROM " + schema + ".sqlite_schema WHERE type='view' AND name='receiver_activity_event_resolved'"))
+        {
+            if(!row.next()) throw new SQLException("Activity event projection is missing");
+            view = row.getString(1);
+        }
+        try(var statement = connection.createStatement())
+        {
+            statement.executeUpdate("DROP VIEW " + schema + ".receiver_activity_event_resolved");
+            statement.executeUpdate(qualifySchemaObject(view, schema, "VIEW"));
+        }
+    }
+
+    private static String emergencySummarySql(boolean current)
+    {
+        var types = ReceiverActivityCodes.eventTypeCodes().stream().filter(t -> current || t.code() <= 78).toList();
+        String columns = NEW_ACTION_COUNT_COLUMNS.stream().map(column -> column +
+            " INTEGER NOT NULL DEFAULT 0 CHECK(typeof(" + column + ") = 'integer' AND " + column + " >= 0)")
+            .collect(Collectors.joining(",\n    "));
+        return createConventionalActivitySummarySql(types).replace("    PRIMARY KEY(",
+            "    " + columns + ",\n    PRIMARY KEY(");
     }
 
     /** Application Migrator only: add optional denial evidence without rewriting event or index pages. */
@@ -1221,7 +1265,7 @@ public class ReceiverActivitySchema
             // same-layout update within this migrator transaction; no unchecked shape can be committed.
             statement.executeUpdate("ALTER TABLE " + schema + ".receiver_activity_event ADD COLUMN denial_reason_code INTEGER");
             statement.executeUpdate("ALTER TABLE " + schema + ".receiver_activity_event ADD COLUMN denial_reason_vendor_specific INTEGER");
-            String current = currentReceiverActivityEventSql();
+            String current = format80ReceiverActivityEventSql();
             String unchecked = current.replace(DENIAL_REASON_DEFINITION, "denial_reason_code INTEGER")
                 .replace(DENIAL_VENDOR_DEFINITION, "denial_reason_vendor_specific INTEGER");
             ActivityMessageSchemaMigration.replaceEventDefinition(connection, schema, unchecked, current);
@@ -1248,7 +1292,7 @@ public class ReceiverActivitySchema
                 ReceiverActivityCodes.actionCodes().stream().map(action -> Integer.toString(action.code()))
                     .collect(Collectors.joining(", ")) + ")")
             .replace("event_type_code IN (" + eventTypeCodes(EVENT_TYPES) + ",62)",
-                "event_type_code IN (" + eventTypeCodes(ReceiverActivityCodes.eventTypeCodes()) + ")");
+                "event_type_code IN (" + eventTypeCodes(ReceiverActivityCodes.eventTypeCodes().stream().filter(t -> t.code() <= 78).toList()) + ")");
     }
 
     private static String format59ReceiverActivityEventSql()

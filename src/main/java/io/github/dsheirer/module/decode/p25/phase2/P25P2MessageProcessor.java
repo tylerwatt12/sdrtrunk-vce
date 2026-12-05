@@ -19,6 +19,10 @@
 package io.github.dsheirer.module.decode.p25.phase2;
 
 import io.github.dsheirer.channel.IChannelDescriptor;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.identifier.radio.RadioIdentifier;
+import io.github.dsheirer.identifier.radio.ResolvedRadioIdentity;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.p25.P25FrequencyBandValidator;
@@ -34,6 +38,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchroniza
 import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.SuperFrameFragment;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacPduType;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureMultiFragment;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MultiFragmentContinuationMessage;
@@ -42,6 +47,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.Network
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasAssembler;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasDataBlock;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasHeader;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaPttLocation;
 import io.github.dsheirer.module.decode.p25.phase2.timeslot.AbstractSignalingTimeslot;
 import io.github.dsheirer.module.decode.p25.phase2.timeslot.AbstractVoiceTimeslot;
 import io.github.dsheirer.module.decode.p25.phase2.timeslot.DatchTimeslot;
@@ -66,6 +72,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
     private MacStructureMultiFragment mMacStructureMultiFragment2;
     private MotorolaTalkerAliasAssembler mMotorolaTalkerAliasAssembler1 = new MotorolaTalkerAliasAssembler(P25P2Message.TIMESLOT_1);
     private MotorolaTalkerAliasAssembler mMotorolaTalkerAliasAssembler2 = new MotorolaTalkerAliasAssembler(P25P2Message.TIMESLOT_2);
+    private final RadioIdentifier[] mAliasSources = new RadioIdentifier[2];
+    private final Identifier[] mAliasTargets = new Identifier[2];
     private Listener<IMessage> mMessageListener;
     private final boolean mControlNACGuardEnabled;
     private final P25NACAuthority mControlNACAuthority = new P25NACAuthority();
@@ -180,6 +188,21 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                             {
                                 resetMotorolaTalkerAlias(macMessage.getTimeslot());
                             }
+
+                            //Invalid or protected content is observable only as opaque diagnostic input.
+                            if(!macMessage.isValid())
+                            {
+                                if(!dispatch(macMessage)) return;
+                                continue;
+                            }
+
+                            if(macMessage.isValid() && macMessage.getMacStructure().getOpcode().isVoiceChannelUser() &&
+                                (macMessage.getMacStructure().getOpcode() != MacOpcode.MOTOROLA_A1_PTT_LOCATION ||
+                                    macMessage.getDataUnitID().isSACCH() &&
+                                        macMessage.getMacPduType() == MacPduType.MAC_4_ACTIVE &&
+                                        macMessage.getMacStructure() instanceof MotorolaPttLocation location &&
+                                        (location.getReport().rawFlags() & 0xC0) == 0))
+                                observeAliasVoiceUser(macMessage);
 
                             switch(macMessage.getMacPduType())
                             {
@@ -306,6 +329,11 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                             if(macMessage.getMacStructure() instanceof MotorolaTalkerAliasHeader ||
                                macMessage.getMacStructure() instanceof MotorolaTalkerAliasDataBlock)
                             {
+                                boolean associated = macMessage.getDataUnitID().isFACCH() || macMessage.getDataUnitID().isSACCH();
+                                boolean voicePdu = macMessage.getMacPduType() == MacPduType.MAC_3_IDLE ||
+                                    macMessage.getMacPduType() == MacPduType.MAC_4_ACTIVE ||
+                                    macMessage.getMacPduType() == MacPduType.MAC_6_HANGTIME;
+                                if(!associated || !voicePdu) continue;
                                 if(macMessage.isValid() && macMessage.getTimeslot() == P25P2Message.TIMESLOT_1 &&
                                    mMotorolaTalkerAliasAssembler1.add(macMessage.getMacStructure(), macMessage.getTimestamp()))
                                 {
@@ -376,11 +404,36 @@ public class P25P2MessageProcessor implements Listener<IMessage>
         if(timeslot == 0 || timeslot == P25P2Message.TIMESLOT_1)
         {
             mMotorolaTalkerAliasAssembler1.reset();
+            mAliasSources[0] = null;
+            mAliasTargets[0] = null;
         }
         if(timeslot == 0 || timeslot == P25P2Message.TIMESLOT_2)
         {
             mMotorolaTalkerAliasAssembler2.reset();
+            mAliasSources[1] = null;
+            mAliasTargets[1] = null;
         }
+    }
+
+    /** Fragments cannot survive a current-user change even when a PTT boundary was missed. */
+    private void observeAliasVoiceUser(MacMessage message)
+    {
+        int index = message.getTimeslot() - 1;
+        if(index < 0 || index > 1) return;
+        RadioIdentifier source = null;
+        Identifier target = null;
+        for(Identifier identifier: message.getIdentifiers())
+        {
+            if(identifier instanceof RadioIdentifier radio && identifier.getRole() == Role.FROM && radio.isValid())
+                source = radio;
+            else if(identifier.getRole() == Role.TO) target = identifier;
+        }
+        var previous = ResolvedRadioIdentity.from(mAliasSources[index]);
+        var next = ResolvedRadioIdentity.from(source);
+        if(previous == null || next == null || !previous.matchesWithinScope(next) ||
+            !java.util.Objects.equals(mAliasTargets[index], target)) resetMotorolaTalkerAlias(message.getTimeslot());
+        mAliasSources[index] = source;
+        mAliasTargets[index] = target;
     }
 
     /**
@@ -566,8 +619,7 @@ public class P25P2MessageProcessor implements Listener<IMessage>
         mMacMessageWithMultiFragment1 = null;
         mMacStructureMultiFragment1 = null;
         mMacStructureMultiFragment2 = null;
-        mMotorolaTalkerAliasAssembler1.reset();
-        mMotorolaTalkerAliasAssembler2.reset();
+        resetMotorolaTalkerAlias(0);
     }
 
     public synchronized void dispose()

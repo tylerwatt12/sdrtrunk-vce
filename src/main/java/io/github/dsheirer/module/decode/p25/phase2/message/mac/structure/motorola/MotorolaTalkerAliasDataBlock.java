@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Motorola Talker Alias continuation block Opcode 149 (0x95).  This follows Motorola Talker Alias header message.
+ * Motorola continuation 0x92 (kind zero) or 0x95 (kind one), following the 0x91 header.
  *
  * Examples:
  * 959011 018E58B82BAB4D3B70E9A8457F9D C67
@@ -77,6 +77,8 @@ public class MotorolaTalkerAliasDataBlock extends MacStructureVendor
     {
         return getMessage().getSubMessage(getOffset() + FRAGMENT_START, getOffset() + FRAGMENT_END);
     }
+
+    public int getContinuationKind() { return getMessage().getInt(getOffset(), getOffset() + 7) == 0x92 ? 0 : 1; }
 
     /**
      * Block number

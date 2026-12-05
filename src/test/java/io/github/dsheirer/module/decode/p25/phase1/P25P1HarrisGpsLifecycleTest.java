@@ -57,6 +57,16 @@ class P25P1HarrisGpsLifecycleTest
             assertEquals(86399000,reports.getFirst().getTimestampMs());
         }
     }
+    @Test void harrisGroupVoiceUserCanAnchorTheSameGpsAndRetainsItsServiceMetadata()
+    {
+        var p=new P25P1MessageProcessor();var reports=capture(p);
+        var voice=LinkControlWordFactory.create(CorrectedBinaryMessage.loadHex("00A483001234010203"),900,false);
+        voice.setValid(true);
+        p.receive(ldu(voice,900,1));p.receive(ldu(word(42,true),1000,1));p.receive(ldu(word(43,false),1100,1));
+        assertEquals(1,reports.size());assertEquals(0x010203,reports.getFirst().getSourceRadio().getValue());
+        assertTrue(reports.getFirst().getReport().eventDescription().contains("satellites 5"));
+    }
+
     @Test void signalingEndpointsCannotEstablishOrReplaceAGpsTalker()
     {
         var p=new P25P1MessageProcessor();var reports=capture(p);

@@ -106,10 +106,10 @@ filesystem samples and may change while the receiver writes; timestamp bounds sh
 
 `activity_message_type` is the single bounded catalogue used by existing Activity pages for friendly labels,
 meanings and implemented protocol support. Its composite primary key keeps action and decoder-event numeric
-codes in separate namespaces. The 35 action definitions and 78 event definitions contain no received messages,
+codes in separate namespaces. Format 60 introduced 35 action definitions and 78 event definitions containing no received messages,
 radio identities or message payloads and add no rows per receiving hour. The maximum seeded text per definition
 is a 64-character name, an 80-character label and a 512-character explanation, plus bounded integer support and
-sort fields. The 113 rows remain for the database lifetime, independently of detailed-event retention.
+sort fields. Those 113 definitions remain for the database lifetime, independently of detailed-event retention; format 81 adds the one definition described below.
 
 The resolved Activity view seeks each definition by its `(definition_kind,code)` primary key; existing page
 time/owner indexes and pagination still bound history reads. A whole-catalogue read returns only these 113 rows,
@@ -118,6 +118,18 @@ seed definitions; runtime reads and validation do not overwrite database-owned f
 counters extend the five existing identity, relationship and signaling summary/bucket tables, adding no history or new aggregation table. Old
 counters and generic historical message types retain their meaning; exact command/response distinctions apply
 to new reception only. Existing retention and deletion policies remain unchanged.
+
+### Emergency alarm acknowledgments (application format 81)
+
+A standard P25 network acknowledgment explicitly naming the emergency alarm request uses event code 79,
+`EMERGENCY_ALARM_ACKNOWLEDGED`, and the existing Emergency action. Ordinary acknowledgments retain their
+existing event/action codes. The distinct event identifies a network acknowledgment, not a directly observed
+button press, emergency voice call or cancellation. It is available to existing Emergency filters and alert
+rules, and its message type remains independently selectable. No talkgroup is inferred from its target radio.
+The current bounded catalogue has 35 actions and 79 events (114 definitions). The adjacent migration widens
+only two event-code CHECKs and adds one definition, preserving historical rows/counters and existing labels.
+No new table, column, index, raw message or row-per-hour cost is introduced; existing retention and writer
+queue bounds apply. Legacy generic ACK rows are not retrospectively reclassified.
 
 ### Complete-call tone evidence (format 55)
 

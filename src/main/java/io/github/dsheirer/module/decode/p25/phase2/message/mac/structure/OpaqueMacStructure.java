@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2023 Dennis Sheirer
+ * Copyright (C) 2014-2024 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,44 +17,44 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.ip.mototrbo.lrrp.token;
+package io.github.dsheirer.module.decode.p25.phase2.message.mac.structure;
 
-import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
+import java.util.List;
 
-/**
- * LRRP Unknown Token
- *
- * Start Token: 0x23
- * Total Length: 2 bytes
- */
-public class Unknown23 extends Token
+/** Bounded uninterpreted content. Incomplete or ambiguous content never supplies semantic identifiers. */
+public class OpaqueMacStructure extends MacStructure
 {
-    /**
-     * Constructs an instance of a heading token.
-     *
-     * @param message containing the heading
-     * @param offset to the start of the token
-     */
-    public Unknown23(CorrectedBinaryMessage message, int offset)
+    private final String mReason;
+
+    public OpaqueMacStructure(CorrectedBinaryMessage content, String reason)
     {
-        super(message, offset);
+        super(content, 0);
+        mReason = reason;
+    }
+
+    public String getReason()
+    {
+        return mReason;
     }
 
     @Override
-    public TokenType getTokenType()
+    public MacOpcode getOpcode()
     {
-        return TokenType.UNKNOWN_23;
+        return MacOpcode.UNKNOWN;
     }
 
-    private BinaryMessage getTokenContents()
+    @Override
+    public List<Identifier> getIdentifiers()
     {
-        return getMessage().getSubMessage(getOffset(), getOffset() + 16);
+        return List.of();
     }
 
     @Override
     public String toString()
     {
-        return "UNK:" + getTokenContents().toHexString();
+        return "UNINTERPRETED MAC CONTENT: " + mReason + " MSG:" + getMessage().toHexString();
     }
 }

@@ -3,62 +3,44 @@ package io.github.dsheirer.module.decode.p25.phase1.message.lc.motorola;
 
 import io.github.dsheirer.bits.BinaryMessage;
 
-/** Shared Motorola alias payload framing, after the carrier's bit fragments have been concatenated. */
+/** Shared Motorola assembled-content framing (APX public reference 1.0, sections 4.7 and 5.5). */
 public final class MotorolaTalkerAliasPayload
 {
     static final int SUID_BITS = 56;
     static final int CRC_BITS = 16;
-    //Receiver resource policy, not an asserted Motorola wire-format maximum.
-    private static final int MAXIMUM_CODE_UNITS = 64;
-    public static final int MAXIMUM_PAYLOAD_BITS = SUID_BITS + MAXIMUM_CODE_UNITS * 16 + CRC_BITS;
-
+    //Receiver resource policy; not an asserted Motorola wire maximum.
+    public static final int MAXIMUM_PAYLOAD_BITS = SUID_BITS + 64 * 16 + CRC_BITS;
     private MotorolaTalkerAliasPayload() {}
 
-    /**
-     * Finds the unique SUID/cipher/CRC extent, excluding zero transport filler. Cipher length is a whole number
-     * of UTF-16 code units. CRC-16/GSM covers the SUID and cipher: polynomial 0x1021, init 0, xorout 0xFFFF,
-     * MSB first. A zero checksum byte belongs to the payload, so trimming trailing zero bytes is unsafe.
-     * Returns -1 for invalid, truncated, over-limit or ambiguous framing. Work is bounded by the receiver cap.
-     */
-    static int findPayloadEnd(BinaryMessage message)
+    /** The explicit trailer count places CRC-16. A partial final octet is zero-filled, not discarded. */
+    static int findPayloadEnd(BinaryMessage message, int trailerLength)
     {
-        if(message.size() < SUID_BITS + 16 + CRC_BITS || message.size() > MAXIMUM_PAYLOAD_BITS + 100)
-        {
-            return -1;
-        }
-
+        int octets = (message.size() + 7) / 8;
+        int crcOffset = octets - trailerLength - 2;
+        if(trailerLength < 0 || trailerLength > 15 || crcOffset < 0 ||
+            octets * 8 > MAXIMUM_PAYLOAD_BITS + 15 * 8 + 8) return -1;
         int crc = 0;
-        for(int bit = 0; bit < SUID_BITS; bit += 8)
+        for(int octet = 0; octet < crcOffset; octet++) crc = updateCrc(crc, byteAt(message, octet));
+        int received = (byteAt(message, crcOffset) << 8) | byteAt(message, crcOffset + 1);
+        return (crc ^ 0xFFFF) == received ? (crcOffset + 2) * 8 : -1;
+    }
+
+    static int byteAt(BinaryMessage message, int octet)
+    {
+        int value = 0;
+        for(int bit = 0; bit < 8; bit++)
         {
-            crc = updateCrc(crc, message.getByte(bit) & 0xFF);
+            int offset = octet * 8 + bit;
+            value = (value << 1) | (offset < message.size() && message.get(offset) ? 1 : 0);
         }
-
-        int matchedEnd = -1;
-        for(int units = 1; units <= MAXIMUM_CODE_UNITS; units++)
-        {
-            int cipherEnd = SUID_BITS + units * 16;
-            int payloadEnd = cipherEnd + CRC_BITS;
-            if(payloadEnd > message.size()) break;
-
-            crc = updateCrc(crc, message.getByte(cipherEnd - 16) & 0xFF);
-            crc = updateCrc(crc, message.getByte(cipherEnd - 8) & 0xFF);
-            if((crc ^ 0xFFFF) != message.getInt(cipherEnd, payloadEnd - 1)) continue;
-
-            int nextSet = message.nextSetBit(payloadEnd);
-            if(nextSet >= 0 && nextSet < message.size()) continue;
-            if(matchedEnd >= 0) return -1;
-            matchedEnd = payloadEnd;
-        }
-        return matchedEnd;
+        return value;
     }
 
     private static int updateCrc(int crc, int value)
     {
         crc ^= value << 8;
         for(int bit = 0; bit < 8; bit++)
-        {
             crc = ((crc << 1) ^ ((crc & 0x8000) != 0 ? 0x1021 : 0)) & 0xFFFF;
-        }
         return crc;
     }
 }

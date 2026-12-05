@@ -265,7 +265,7 @@ public class SacchTimeslot extends AbstractSignalingTimeslot
                     }
                 }
 
-                mMacMessages = MacMessageFactory.create(getTimeslot(), getDataUnitID(), binaryMessage, getTimestamp(), 99);
+                mMacMessages = MacMessageFactory.create(getTimeslot(), getDataUnitID(), binaryMessage, getTimestamp(), 168);
 
             }
         }

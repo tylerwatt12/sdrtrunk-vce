@@ -59,6 +59,7 @@ import io.github.dsheirer.module.decode.p25.P25SignalingEvent;
 import io.github.dsheirer.module.decode.p25.P25SignalingSemantics;
 import io.github.dsheirer.module.decode.p25.P25RadioPresence;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.P25IdentityResolver;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.telemetry.P25NetworkConfigurationSnapshot;
@@ -138,6 +139,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harri
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerGpsLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaAcknowledgeResponse;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaPttLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaDenyResponse;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupAddCommand;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupChannelGrantExplicit;
@@ -350,8 +352,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             }
             else if(message instanceof MotorolaTalkerAliasComplete tac && tac.isValid())
             {
-                mTrafficChannelManager.processP2MotorolaTalkerAlias(getCurrentFrequency(), getTimeslot(),
-                    tac.getRadio(), tac.getTalkgroup(), tac.getAlias(), getIdentifierCollection(), tac.getTimestamp());
+                if(tac.getFormatValue() == 0)
+                {
+                    var identifiers = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                    identifiers.remove(IdentifierClass.USER);
+                    broadcast(P25DecodeEvent.builder(DecodeEventType.TEXT_MESSAGE, tac.getTimestamp())
+                        .channel(getCurrentChannel()).identifiers(identifiers)
+                        .details("Motorola structured text: " + tac.getStructuredText()).build());
+                }
+                else
+                {
+                    mTrafficChannelManager.processP2MotorolaTalkerAlias(getCurrentFrequency(), getTimeslot(),
+                        tac.getRadio(), tac.getTalkgroup(), tac.getAlias(), getIdentifierCollection(), tac.getTimestamp());
+                }
             }
 
             mSiteMetadataPublisher.publish(message.getTimestamp());
@@ -610,6 +623,9 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case L3HARRIS_AA_GPS_LOCATION:
                 processGPS(message, mac);
                 break;
+            case MOTOROLA_A1_PTT_LOCATION:
+                processMotorolaLocation(message, mac);
+                break;
             case L3HARRIS_B0_GROUP_REGROUP_EXPLICIT_ENCRYPTION_COMMAND:
                 processDynamicRegrouping(message, mac);
                 break;
@@ -752,15 +768,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case PHASE1_60_ACKNOWLEDGE_RESPONSE_FNE_ABBREVIATED:
                 if(mac instanceof AcknowledgeResponseFNEAbbreviated ar)
                 {
-                    broadcast(message, mac, getCurrentChannel(), DecodeEventType.ACKNOWLEDGE,
-                            ACKNOWLEDGE_LABEL + ar.getServiceType());
+                    boolean emergency = ar.getAcknowledgedService() == Opcode.ISP_EMERGENCY_ALARM_REQUEST;
+                    broadcast(message, mac, getCurrentChannel(), emergency ? DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED :
+                        DecodeEventType.ACKNOWLEDGE, emergency ? "Emergency alarm request acknowledged by network" :
+                            ACKNOWLEDGE_LABEL + ar.getAcknowledgedService());
                 }
                 break;
             case PHASE1_E0_ACKNOWLEDGE_RESPONSE_FNE_EXTENDED:
                 if(mac instanceof AcknowledgeResponseFNEExtended ar)
                 {
-                    broadcast(message, mac, getCurrentChannel(), DecodeEventType.ACKNOWLEDGE,
-                            ACKNOWLEDGE_LABEL + ar.getServiceType());
+                    boolean emergency = ar.getAcknowledgedService() == Opcode.ISP_EMERGENCY_ALARM_REQUEST;
+                    broadcast(message, mac, getCurrentChannel(), emergency ? DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED :
+                        DecodeEventType.ACKNOWLEDGE, emergency ? "Emergency alarm request acknowledged by network" :
+                            ACKNOWLEDGE_LABEL + ar.getAcknowledgedService());
                 }
                 break;
             case MOTOROLA_A8_ACKNOWLEDGE_RESPONSE:
@@ -1238,6 +1258,16 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processChannelUser(MacMessage message, MacStructure mac)
     {
+        P25TrafficChannelManager.TrafficCallSelection locationUser = null;
+        if(mac instanceof MotorolaPttLocation location)
+        {
+            //An addressed location can replace the ordinary user word, but late input must not overwrite this
+            //decoder's current source after the manager has already selected a newer call on the slot.
+            locationUser = mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(), getTimeslot(),
+                getCurrentChannel(), location.getServiceOptions(), mac.getOpcode(),
+                getIdentifierCollectionForUsers(mac.getIdentifiers(), message.getTimestamp()), message.getTimestamp(), null);
+            if(locationUser == null) return;
+        }
         for(Identifier identifier : mac.getIdentifiers())
         {
             //Add to the identifier collection after filtering through the patch group manager
@@ -1257,7 +1287,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         {
             if(mac instanceof IServiceOptionsProvider sop)
             {
-                var selected = mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(),
+                var selected = locationUser != null ? locationUser :
+                    mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(),
                         getTimeslot(), getCurrentChannel(), sop.getServiceOptions(), mac.getOpcode(),
                         getIdentifierCollectionForUsers(mac.getIdentifiers(), message.getTimestamp()),
                         message.getTimestamp(), null);
@@ -1689,22 +1720,59 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processGPS(MacMessage message, MacStructure structure)
     {
-        if(structure instanceof L3HarrisTalkerGpsLocation gps)
+        if(mChannel.isTrafficChannel() && structure instanceof L3HarrisTalkerGpsLocation gps && message.getDataUnitID().isSACCH() &&
+            message.getMacPduType() == MacPduType.MAC_4_ACTIVE)
         {
+            var report = gps.getReport();
             var binding = mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(), getTimeslot(),
                 gps.getLocation(), message.getTimestamp());
             MutableIdentifierCollection collection = AudioActivityCallEvent.projectAcceptedSource(binding,
                 getUpdatedMutableIdentifierCollection(gps, message.getTimestamp()));
-
-            DecodeEvent decodeEvent = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
-                    .protocol(Protocol.APCO25)
-                    .location(gps.getGeoPosition()).channel(getCurrentChannel()).details("LOCATION: " +
-                            gps.getLocation().toString())
-                    .identifiers(collection)
-                    .build();
+            if(binding == null)
+            {
+                //A source-less location cannot borrow a former call's group or alias when no live call accepts it.
+                collection.remove(IdentifierClass.USER);
+                if(gps.getLocation() != null) collection.update(gps.getLocation());
+            }
+            var builder = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
+                .protocol(Protocol.APCO25).location(gps.getGeoPosition())
+                .locationDetails(report.details(message.getTimestamp())).channel(getCurrentChannel())
+                .details(report.eventDescription()).identifiers(collection);
+            if(report.headingDegrees() != null) builder.heading(report.headingDegrees());
+            builder.speed(report.speedKnots() * 1.852);
+            DecodeEvent decodeEvent = builder.build();
             broadcast(decodeEvent);
             mTrafficChannelManager.broadcast(decodeEvent);
         }
+    }
+
+    /** An addressed report is an ancillary observation, never authority to replace the current talker. */
+    private void processMotorolaLocation(MacMessage message, MacStructure structure)
+    {
+        if(!mChannel.isTrafficChannel() || !(structure instanceof MotorolaPttLocation gps) ||
+            !message.getDataUnitID().isSACCH() || message.getMacPduType() != MacPduType.MAC_4_ACTIVE ||
+            !gps.getSource().isValid() || !gps.getGroup().isValid()) return;
+        //This addressed structure replaces Group Voice Channel User in the documented profile. Apply its
+        //group/source and E/P flags through the existing current-user path before attaching ancillary position.
+        var report = gps.getReport();
+        if((report.rawFlags() & 0xC0) == 0) processChannelUser(message, gps);
+        if(gps.getLocation() != null)
+        {
+            mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(), getTimeslot(), gps.getLocation(),
+                message.getTimestamp(), gps.getSource(), gps.getGroup());
+        }
+        var identifiers = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+        identifiers.remove(IdentifierClass.USER);
+        identifiers.update(gps.getIdentifiers());
+        mTrafficChannelManager.enrichMutableIdentifiers(identifiers, message.getTimestamp());
+        var builder = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
+            .protocol(Protocol.APCO25_PHASE2).location(gps.getGeoPosition()).channel(getCurrentChannel())
+            .identifiers(identifiers).details(report.eventDescription());
+        if(report.headingDegrees() != null) builder.heading(report.headingDegrees());
+        //Speed is a range code, not an exact velocity; adjusted minute/second do not identify a UTC hour or date.
+        DecodeEvent event = builder.build();
+        broadcast(event);
+        mTrafficChannelManager.broadcast(event);
     }
 
     /**
@@ -1938,6 +2006,10 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     {
         if(mac instanceof L3HarrisTalkerAlias talkerAlias)
         {
+            //The standard 17-octet alias is an active-voice SACCH update. Shorter bounded legacy forms retain
+            //their established compatibility path without being represented as standard conveyances.
+            if(talkerAlias.getLength() == 17 && (!message.getDataUnitID().isSACCH() ||
+                message.getMacPduType() != MacPduType.MAC_4_ACTIVE)) return;
             long generation = mTalkerAliasReceptionGeneration;
             Identifier from = getIdentifierCollection().getFromIdentifier();
             RadioIdentifier radio = from instanceof RadioIdentifier radioIdentifier ? radioIdentifier : null;

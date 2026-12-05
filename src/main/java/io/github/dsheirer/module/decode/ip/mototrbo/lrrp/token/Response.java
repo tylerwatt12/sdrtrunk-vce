@@ -28,21 +28,11 @@ import io.github.dsheirer.bits.IntField;
  * Start Token: 0x37
  * Total Length: 2 or 3 bytes
  */
-public class Response extends Token
+public class Response extends VarIntToken
 {
-    private static final int CODE_LENGTH_FLAG = 8;
-    private static final IntField ONE_BYTE_CODE = IntField.range(9, 15);
-    private static final IntField TWO_BYTE_CODE = IntField.range(9, 23);
-
-    /**
-     * Constructs an instance of a response code token.
-     *
-     * @param message containing the heading
-     * @param offset to the start of the token
-     */
-    public Response(CorrectedBinaryMessage message, int offset)
+    public Response(CorrectedBinaryMessage message, int offset, int remaining)
     {
-        super(message, offset);
+        super(message, offset, remaining);
     }
 
     @Override
@@ -51,28 +41,7 @@ public class Response extends Token
         return TokenType.RESPONSE;
     }
 
-    /**
-     * Indicates if this is an extended (ie 2-byte) code.
-     */
-    private boolean isExtendedCode()
-    {
-        return getMessage().get(CODE_LENGTH_FLAG);
-    }
-
-    /**
-     * Response code.  This value is either one byte or two bytes long.
-     */
-    public int getCodeValue()
-    {
-        if(isExtendedCode())
-        {
-            return getMessage().getInt(TWO_BYTE_CODE, getOffset());
-        }
-        else
-        {
-            return getMessage().getInt(ONE_BYTE_CODE, getOffset());
-        }
-    }
+    public int getCodeValue() { return getValue(); }
 
     /**
      * Response code
@@ -80,12 +49,6 @@ public class Response extends Token
     public ResponseCode getResponseCode()
     {
         return ResponseCode.fromValue(getCodeValue());
-    }
-
-    @Override
-    public int getByteLength()
-    {
-        return isExtendedCode() ? 3 : 2;
     }
 
     @Override

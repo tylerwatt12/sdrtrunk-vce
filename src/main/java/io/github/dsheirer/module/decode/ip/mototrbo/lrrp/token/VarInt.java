@@ -76,6 +76,17 @@ public final class VarInt
         return count;
     }
 
+    /** Complete nonnegative integer supported by the existing token value API; partial values stay opaque. */
+    public static boolean isComplete(BinaryMessage message, int offset, int limit)
+    {
+        int count = length(message, offset, limit);
+        if(count == 0 || (message.getInt(BYTE_VALUE, offset + (count - 1) * 8) & CONTINUATION_MASK) != 0) return false;
+        long value = 0;
+        for(int index = 0; index < count; index++) value = (value << 7) |
+            (message.getInt(BYTE_VALUE, offset + index * 8) & VALUE_MASK);
+        return value <= Integer.MAX_VALUE;
+    }
+
     /**
      * Decodes the varint that starts at the bit offset.
      *

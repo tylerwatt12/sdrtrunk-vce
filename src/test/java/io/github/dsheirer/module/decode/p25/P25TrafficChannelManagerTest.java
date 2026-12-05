@@ -1365,6 +1365,44 @@ class P25TrafficChannelManagerTest
         assertFalse(holder.isAlive());
     }
 
+    @Test
+    void addressedLocationCannotMutateAnotherRadioGroupSlotOrWaitOnManager() throws Exception
+    {
+        RadioIdentifier source = APCO25RadioIdentifier.createFrom(700_001);
+        PhaseTwoAudioCall call = phaseTwoAudioCall(TimeslotMessage.TIMESLOT_1, source);
+        var location = io.github.dsheirer.module.decode.dmr.identifier.P25Location.createFrom(40.5, -74.25);
+        assertNull(call.manager().processP2TrafficCurrentUser(call.frequency(), call.timeslot(), location, 900L,
+            source, APCO25Talkgroup.create(1201)));
+        assertNull(call.manager().processP2TrafficCurrentUser(call.frequency(), call.timeslot(), location, 1_100L,
+            APCO25RadioIdentifier.createFrom(700_002), APCO25Talkgroup.create(1201)));
+        assertNull(call.manager().processP2TrafficCurrentUser(call.frequency(), call.timeslot(), location, 1_100L,
+            source, APCO25Talkgroup.create(1202)));
+        assertNull(call.manager().processP2TrafficCurrentUser(call.frequency(), TimeslotMessage.TIMESLOT_2, location,
+            1_100L, source, APCO25Talkgroup.create(1201)));
+        assertNull(call.tracker().getEvent().getIdentifierCollection().getIdentifier(IdentifierClass.USER, Form.LOCATION, Role.FROM));
+        assertNotNull(call.manager().processP2TrafficCurrentUser(call.frequency(), call.timeslot(), location, 1_100L,
+            source, APCO25Talkgroup.create(1201)));
+        assertEquals(location, call.tracker().getEvent().getIdentifierCollection().getIdentifier(IdentifierClass.USER, Form.LOCATION, Role.FROM));
+        ReentrantLock lock = managerLock(call.manager());
+        CountDownLatch acquired = new CountDownLatch(1), release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            lock.lock();
+            try { acquired.countDown(); release.await(); }
+            catch(InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            finally { lock.unlock(); }
+        });
+        holder.start();
+        try
+        {
+            assertTrue(acquired.await(2, TimeUnit.SECONDS));
+            assertTimeoutPreemptively(Duration.ofMillis(250), () -> assertNull(call.manager().processP2TrafficCurrentUser(
+                call.frequency(), call.timeslot(), location, 1_200L, source, APCO25Talkgroup.create(1201))));
+        }
+        finally { release.countDown(); holder.join(2_000L); }
+        assertFalse(holder.isAlive());
+        call.manager().dispose();
+    }
+
     private static PhaseTwoAudioCall phaseTwoAudioCall(int timeslot, RadioIdentifier source) throws Exception
     {
         Channel parent = new Channel("Control", Channel.ChannelType.STANDARD);

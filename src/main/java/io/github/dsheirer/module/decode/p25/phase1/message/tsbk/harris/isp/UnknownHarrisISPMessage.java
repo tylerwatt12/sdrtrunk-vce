@@ -22,14 +22,14 @@ package io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.isp;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
-import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.OSPMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.ISPMessage;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * Unknown/Unrecognized opcode message.
  */
-public class UnknownHarrisISPMessage extends OSPMessage
+public class UnknownHarrisISPMessage extends ISPMessage
 {
     /**
      * Constructs a TSBK from the binary message sequence.

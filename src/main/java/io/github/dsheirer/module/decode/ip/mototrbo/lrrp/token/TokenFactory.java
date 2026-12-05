@@ -56,6 +56,19 @@ public class TokenFactory
     public static Token createToken(TokenType tokenType, CorrectedBinaryMessage message, int offset,
                                     int remainingCharacterCount)
     {
+        int remaining = Math.max(0, Math.min(remainingCharacterCount, (message.size() - offset) / 8));
+        if(remaining < 1) return new UnknownToken(message, offset, 0);
+        boolean bareOpaqueParameter = remaining == 1 &&
+            (tokenType == TokenType.REQUEST_PARAMETER_42 || tokenType == TokenType.REQUEST_PARAMETER_44);
+        if(tokenType.isVarInt() && !bareOpaqueParameter && !VarInt.isComplete(message, offset + 8, remaining - 1))
+            return new UnknownToken(message, offset, remaining);
+        if(!tokenType.isVarInt())
+        {
+            int required = tokenType.isVariableLength() ?
+                (remaining >= 2 ? 2 + Byte.toUnsignedInt(message.getByte(offset + 8)) : Integer.MAX_VALUE) :
+                tokenType.getLength() + 1;
+            if(required > remaining) return new UnknownToken(message, offset, remaining);
+        }
         switch(tokenType)
         {
             case HEADING:
@@ -71,7 +84,7 @@ public class TokenFactory
             case CIRCLE_3D:
                 return new Circle3d(message, offset);
             case RESPONSE:
-                return new Response(message, offset);
+                return new Response(message, offset, remaining);
             case SPEED:
                 return new Speed(message, offset);
             case SUCCESS:
@@ -91,8 +104,8 @@ public class TokenFactory
                 return new RequestParameter(tokenType, message, offset, remainingCharacterCount);
             case VERSION:
                 return new Version(message, offset);
-            case UNKNOWN_23:
-                return new Unknown23(message, offset);
+            case SHORT_IDENTITY:
+                return new ShortIdentity(message, offset);
             case REQUEST_61:
                 return new Request61(message, offset);
             case REQUEST_73:

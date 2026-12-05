@@ -353,6 +353,18 @@ public final class CurrentFormatTestDatabase
         return true;
     }
 
+    /** One prospective format-81 definition is not an old received event or an inferred subtype. */
+    static boolean addedMessageDefinition(String table, ResultSet rows) throws SQLException
+    {
+        if(!table.equals("activity_message_type") || !rows.getString("definition_kind").equals("EVENT") || rows.getInt("code") != 79)
+            return false;
+        org.junit.jupiter.api.Assertions.assertEquals("EMERGENCY_ALARM_ACKNOWLEDGED", rows.getString("name"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, rows.getInt("p25"));
+        org.junit.jupiter.api.Assertions.assertEquals(0, rows.getInt("dmr"));
+        org.junit.jupiter.api.Assertions.assertEquals(0, rows.getInt("nxdn"));
+        return true;
+    }
+
     /** Later declared additions are checked independently, rather than compared as historical columns. */
     static boolean addedHistoryColumn(String table, ResultSet rows, int column) throws SQLException
     {

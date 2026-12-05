@@ -63,6 +63,8 @@ import io.github.dsheirer.module.decode.ip.icmp.ICMPPacket;
 import io.github.dsheirer.module.decode.ip.ipv4.IPV4Packet;
 import io.github.dsheirer.module.decode.ip.mototrbo.ars.ARSPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.tms.TMSPacket;
+import io.github.dsheirer.module.decode.ip.tier2.Tier2LocationPacket;
+import io.github.dsheirer.module.decode.p25.phase1.message.pdu.umbtc.MotorolaConventionalLocation;
 import io.github.dsheirer.module.decode.ip.mototrbo.lrrp.LRRPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
@@ -86,6 +88,9 @@ import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HDUMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HeaderData;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlWord;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisReturnToControlChannel;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisGroupVoiceChannelUpdate;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.L3HarrisRepeaterMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisEmergencyCancellation;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBase;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBlock1;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBlock3;
@@ -456,9 +461,20 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         }
         else if(iMessage instanceof MotorolaTalkerAliasComplete talkerAlias && talkerAlias.isValid())
         {
-            mTrafficChannelManager.processP1MotorolaTalkerAlias(getCurrentFrequency(), talkerAlias.getRadio(),
-                talkerAlias.getTalkgroup(), talkerAlias.getAlias(), getIdentifierCollection(),
-                talkerAlias.getTimestamp());
+            if(talkerAlias.getFormatValue() == 0)
+            {
+                var identifiers = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
+                identifiers.remove(IdentifierClass.USER);
+                broadcast(P25DecodeEvent.builder(DecodeEventType.TEXT_MESSAGE, talkerAlias.getTimestamp())
+                    .channel(getCurrentChannel()).identifiers(identifiers)
+                    .details("Motorola structured text: " + talkerAlias.getStructuredText()).build());
+            }
+            else
+            {
+                mTrafficChannelManager.processP1MotorolaTalkerAlias(getCurrentFrequency(), talkerAlias.getRadio(),
+                    talkerAlias.getTalkgroup(), talkerAlias.getAlias(), getIdentifierCollection(),
+                    talkerAlias.getTimestamp());
+            }
         }
         else if(iMessage instanceof LinkControlWord lcw)
         {
@@ -660,7 +676,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
     {
         switch(lcw.getOpcode())
         {
-            case GROUP_VOICE_CHANNEL_USER:
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER:
                 return encrypted ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
             case MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER:
                 return encrypted ? DecodeEventType.CALL_PATCH_GROUP_ENCRYPTED : DecodeEventType.CALL_PATCH_GROUP;
@@ -1344,7 +1360,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
     {
         switch(lcw.getOpcode())
         {
-            case GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
                     TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
                     UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED:
                 List<Identifier> resolved = mPatchGroupManager.update(lcw.getIdentifiers(), timestamp);
@@ -1365,6 +1381,24 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      */
     private void processPDU(P25P1Message message)
     {
+        if(message instanceof MotorolaConventionalLocation gps)
+        {
+            if(message.isValid() && mDecoderType == DecoderType.P25_CONVENTIONAL && gps.getSource().isValid())
+            {
+                var report = gps.getReport();
+                if(gps.getLocation() != null)
+                    mTrafficChannelManager.processP1TrafficCurrentUser(getCurrentFrequency(), gps.getLocation(),
+                        message.getTimestamp(), gps.getSource(), message.getTimestamp());
+                var identifiers = getMutableIdentifierCollection(gps.getIdentifiers(), message.getTimestamp());
+                var builder = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
+                    .protocol(Protocol.APCO25).location(gps.getGeoPosition()).channel(getCurrentChannel())
+                    .identifiers(identifiers).details(report.eventDescription());
+                if(report.headingDegrees() != null) builder.heading(report.headingDegrees());
+                broadcast(builder.build());
+            }
+            return;
+        }
+
         getIdentifierCollection().remove(IdentifierClass.USER);
 
         if(message.isValid() && message instanceof PDUMessage pdu)
@@ -1468,6 +1502,17 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                             broadcast(P25DecodeEvent.builder(tmsPacket.getEventType(), message.getTimestamp())
                                 .channel(getCurrentChannel()).identifiers(mic)
                                 .details(tmsPacket + " " + ipv4.getHeader()).build());
+                            break;
+                        }
+                        case Tier2LocationPacket tier2:
+                        {
+                            if(tier2.getHeader().isValid() && tier2.getLocation() != null)
+                            {
+                                var identifiers = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
+                                broadcast(PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
+                                    .channel(getCurrentChannel()).identifiers(identifiers).protocol(Protocol.APCO25)
+                                    .location(tier2.getLocation()).details(tier2.toString()).build());
+                            }
                             break;
                         }
                         case LRRPPacket lrrpPacket:
@@ -2008,6 +2053,22 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 case MOTOROLA_OSP_DENY_RESPONSE:
                     processTSBKDenyResponse(tsbk);
                     break;
+                case HARRIS_OSP_EMERGENCY_CANCELLATION:
+                    if(tsbk instanceof L3HarrisEmergencyCancellation cancel && cancel.hasCancellationSentinel())
+                    {
+                        broadcastEvent(tsbk, DecodeEventType.STATUS, "L3Harris emergency cancellation; network FFFFFD; opaque " +
+                            cancel.getOpaquePrefix());
+                    }
+                    break;
+                case HARRIS_ISP_REPEATER_ACTIVATION_REQUEST, HARRIS_ISP_REPEATER_AVAILABILITY_REQUEST,
+                        HARRIS_OSP_REPEATER_AVAILABILITY_RESPONSE:
+                    if(tsbk instanceof L3HarrisRepeaterMessage repeater &&
+                        (!repeater.isAvailabilityRequest() || repeater.hasRequestReservedTail()))
+                    {
+                        broadcastEvent(tsbk, tsbk.getDirection() == Direction.INBOUND ? DecodeEventType.REQUEST :
+                            DecodeEventType.RESPONSE, repeater.toString());
+                    }
+                    break;
                 case MOTOROLA_OSP_EMERGENCY_ALARM_ACTIVATION:
                     broadcastEvent(tsbk.getIdentifiers(), tsbk.getTimestamp(), DecodeEventType.EMERGENCY,
                             "RADIO EMERGENCY ALARM ACTIVATION");
@@ -2262,7 +2323,10 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
     {
         if(tsbk instanceof AcknowledgeResponse ar)
         {
-            broadcastEvent(tsbk, DecodeEventType.RESPONSE, "ACKNOWLEDGE " + ar.getAcknowledgedService().getDescription());
+            boolean emergency = ar.getAcknowledgedService() == Opcode.ISP_EMERGENCY_ALARM_REQUEST;
+            broadcastEvent(tsbk, emergency ? DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED : DecodeEventType.RESPONSE,
+                emergency ? "Emergency alarm request acknowledged by network" :
+                    "ACKNOWLEDGE " + ar.getAcknowledgedService().getDescription());
         }
         else if(tsbk instanceof MotorolaAcknowledgeResponse mar)
         {
@@ -2399,7 +2463,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 //Ignore - handled elsewhere
                 break;
             //Calls getting ready to start or in-progress on this channel
-            case GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+            case GROUP_VOICE_CHANNEL_USER, HARRIS_GROUP_VOICE_CHANNEL_USER, MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
                     TELEPHONE_INTERCONNECT_VOICE_CHANNEL_USER, UNIT_TO_UNIT_VOICE_CHANNEL_USER,
                     UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED:
                 if(!isTerminator)
@@ -2422,6 +2486,14 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 if(lcw instanceof LCCallTermination lcct && lcct.isNetworkCommandedTeardown())
                 {
                     broadcast(new DecoderStateEvent(this, Event.END, State.FADE));
+                }
+                break;
+
+            case HARRIS_GROUP_VOICE_CHANNEL_UPDATE:
+                if(lcw instanceof LCHarrisGroupVoiceChannelUpdate update && lcw.isValid() && !lcw.isEncrypted())
+                {
+                    broadcastEvent(update.getIdentifiers(), timestamp, DecodeEventType.STATUS,
+                        "L3Harris group channel update; channel " + update.getChannel() + "; opaque " + update.getOpaqueTail());
                 }
                 break;
 
@@ -2522,7 +2594,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
             case MOTOROLA_FAILSOFT:
                 //Ignore - there's nothing we can do with failsoft
                 break;
-            case MOTOROLA_TALKER_ALIAS_HEADER, MOTOROLA_TALKER_ALIAS_DATA_BLOCK:
+            case MOTOROLA_TALKER_ALIAS_HEADER, MOTOROLA_TALKER_ALIAS_DATA_BLOCK, MOTOROLA_TALKER_ALIAS_DATA_BLOCK_EVEN:
                 //Handled by the assembler in the message processor.
                 break;
             case L3HARRIS_TALKER_ALIAS_BLOCK_1, L3HARRIS_TALKER_ALIAS_BLOCK_2,
@@ -2613,9 +2685,11 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 broadcastEvent(lcw.getIdentifiers(), timestamp, DecodeEventType.PAGE, "Unit-to-Unit Answer Request");
                 break;
             case L3HARRIS_RETURN_TO_CONTROL_CHANNEL:
-                if(lcw instanceof LCHarrisReturnToControlChannel)
+                if(lcw instanceof LCHarrisReturnToControlChannel control && lcw.isValid() && !lcw.isEncrypted())
                 {
-                    broadcastEvent(lcw.getIdentifiers(), timestamp, DecodeEventType.RESPONSE, "L3Harris Opcode 10 - Unknown");
+                    broadcastEvent(lcw.getIdentifiers(), timestamp, DecodeEventType.RESPONSE,
+                        "L3Harris working-channel control: data user or conditional release (context dependent); opaque " +
+                            control.getUnknown());
                 }
                 break;
             case MOTOROLA_EMERGENCY_ALARM_ACTIVATION:

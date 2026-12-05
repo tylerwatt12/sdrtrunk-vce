@@ -76,6 +76,6 @@ public abstract class MacStructureVariableLength extends MacStructure
      */
     public CorrectedBinaryMessage getSubMessage()
     {
-        return getMessage().getSubMessage(getOffset(), getOffset() + (getLength() * 8));
+        return getMessage().getSubMessage(getOffset(), Math.min(getMessage().size(), getOffset() + (getLength() * 8)));
     }
 }

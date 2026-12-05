@@ -172,6 +172,9 @@ class Format68To69DatabaseMigrationTest
                 var metadata = values.getMetaData();
                 while(values.next())
                 {
+                    // Format 81 adds one prospective definition, not a historical received message.
+                    // Its exact identity and migration admission are checked by Format80To81DatabaseMigrationTest.
+                    if(CurrentFormatTestDatabase.addedMessageDefinition(table, values)) continue;
                     StringBuilder row = new StringBuilder();
                     for(int index=1; index<=metadata.getColumnCount(); index++)
                     {

@@ -34,6 +34,20 @@ class TopicAlertOptionsTest
         assertEquals(true, message.get("nxdn"));
     }
 
+    @Test void emergencyAcknowledgmentHasItsOwnP25MessageChoice() throws Exception
+    {
+        Path database = directory.resolve("emergency-options.sqlite");
+        SdrTrunkDatabaseStartup.createGlobalDatabase(database);
+        var messages = rows(TopicAlertOptions.read(database), "message_types");
+        var acknowledgment = messages.stream().filter(row ->
+            "EMERGENCY_ALARM_ACKNOWLEDGED".equals(row.get("value"))).findFirst().orElseThrow();
+        assertEquals("Emergency alarm acknowledged", acknowledgment.get("label"));
+        assertEquals(true, acknowledgment.get("p25"));
+        assertEquals(false, acknowledgment.get("dmr"));
+        assertTrue(messages.stream().anyMatch(row -> "ACKNOWLEDGE".equals(row.get("value"))));
+        assertTrue(messages.stream().anyMatch(row -> "EMERGENCY".equals(row.get("value"))));
+    }
+
     @Test void analogPagingFrequenciesExtendTheToneCatalogWithoutChangingEncodedChoices() throws Exception
     {
         Path database = directory.resolve("tone-options.sqlite");

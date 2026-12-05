@@ -107,7 +107,8 @@ public enum DecodeEventType
     STUN_RESPONSE("Stun Response"),
     REVIVE_RESPONSE("Revive Response"),
     KILL_RESPONSE("Kill Response"),
-    REMOTE_MONITOR_RESPONSE("Remote Monitor Response");
+    REMOTE_MONITOR_RESPONSE("Remote Monitor Response"),
+    EMERGENCY_ALARM_ACKNOWLEDGED("Emergency alarm acknowledged");
 
     private final String mLabel;
 
@@ -132,7 +133,7 @@ public enum DecodeEventType
      */
     public static final Set<@NonNull DecodeEventType> COMMANDS = Set.copyOf(EnumSet.of(DecodeEventType.ANNOUNCEMENT,
             DecodeEventType.STATION_ID, DecodeEventType.ACKNOWLEDGE, DecodeEventType.PAGE, DecodeEventType.QUERY,
-            DecodeEventType.RADIO_CHECK, DecodeEventType.STATUS, DecodeEventType.COMMAND, DecodeEventType.EMERGENCY,
+            DecodeEventType.RADIO_CHECK, DecodeEventType.STATUS, DecodeEventType.COMMAND, DecodeEventType.EMERGENCY, DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED,
             DecodeEventType.NOTIFICATION, DecodeEventType.FUNCTION, DecodeEventType.DYNAMIC_REGROUP,
             DecodeEventType.RADIO_UNINHIBIT, DecodeEventType.RADIO_INHIBIT, DecodeEventType.RADIO_UNINHIBIT_ACK,
             DecodeEventType.RADIO_INHIBIT_ACK, DecodeEventType.STUN, DecodeEventType.REVIVE,

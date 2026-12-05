@@ -1095,7 +1095,7 @@ class ReceiverActivityMapper
         {
             return ReceiverActivityRecords.Action.STATUS;
         }
-        if(eventType == DecodeEventType.EMERGENCY)
+        if(eventType == DecodeEventType.EMERGENCY || eventType == DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED)
         {
             return ReceiverActivityRecords.Action.EMERGENCY;
         }
@@ -1616,7 +1616,7 @@ class ReceiverActivityMapper
         return eventType != null && switch(eventType)
         {
             case ACKNOWLEDGE, AFFILIATE, AUTOMATIC_REGISTRATION_SERVICE, CALL_ALERT, COMMAND, DATA_CALL,
-                 DATA_CALL_ENCRYPTED, DATA_PACKET, DENIAL, DEREGISTER, EMERGENCY, GPS, LRRP, PAGE, QUERY, RADIO_CHECK,
+                 DATA_CALL_ENCRYPTED, DATA_PACKET, DENIAL, DEREGISTER, EMERGENCY, EMERGENCY_ALARM_ACKNOWLEDGED, GPS, LRRP, PAGE, QUERY, RADIO_CHECK,
                  RADIO_REGISTRATION_SERVICE, REGISTER, REGISTER_ESN, REQUEST, RESPONSE, SDM, SMS, STATUS,
                  TEXT_MESSAGE, XCMP, STUN, REVIVE, KILL, RADIO_INHIBIT, RADIO_UNINHIBIT,
                  RADIO_INHIBIT_ACK, RADIO_UNINHIBIT_ACK, REMOTE_MONITOR, AUTHENTICATE, CANCEL_CALL,

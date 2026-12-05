@@ -198,11 +198,11 @@ public class LRRPPacketTest
 
     /**
      * A type byte corrupted to a valid response type (0x07) sends the body down the response parsing path, where
-     * 0x34 is a timestamp rather than the periodic trigger flag.  The parse must still terminate within the payload
-     * and the identity and variable length integer parameters must still decode.
+     * 0x34 is a timestamp rather than the periodic trigger flag.  The parse must terminate within the payload and retain the unknown tail; request-only
+     * fields cannot be recovered by guessing response-token boundaries.
      */
     @Test
-    public void damagedTypeRequestParsesAsResponseWithoutError()
+    public void damagedTypeResponsePreservesUnknownTailWithoutInventingLaterTokens()
     {
         LRRPPacket packet = parse(DAMAGED_TYPE_REQUEST);
 
@@ -210,20 +210,47 @@ public class LRRPPacketTest
         assertDoesNotThrow(packet::toString);
 
         assertEquals(0xFFFF02, getToken(packet, Identity.class, TokenType.IDENTITY).getID());
-        assertEquals(3600, getToken(packet, RequestParameter.class, TokenType.REQUEST_PARAMETER_42).getValue());
-        assertEquals(100, getToken(packet, RequestParameter.class, TokenType.REQUEST_PARAMETER_44).getValue());
+        assertFalse(hasToken(packet, TokenType.REQUEST_PARAMETER_42));
+        assertTrue(packet.toString().contains("UNK:"));
     }
+    @Test void publicApxReportsAndTruncatedFieldsStayBounded()
+    {
+        LRRPPacket good = parse("0D0E2203523541663582D82EA8FA4FA4");
+        var point = getToken(good, io.github.dsheirer.module.decode.ip.mototrbo.lrrp.token.Point2d.class, TokenType.POINT_2D);
+        assertEquals(37.625, point.getLatitude(), 0.000001);
+        assertEquals(-122.375, point.getLongitude(), 0.000001);
+        for(String wire : new String[]{"0D0166", "0D026600", "0D0222FF", "0D0137", "0D023780", "0D0737808080808066", "0D0637FFFFFFFF7F"})
+        {
+            LRRPPacket truncated = parse(wire);
+            assertFalse(hasToken(truncated, TokenType.POINT_2D), wire);
+            assertTrue(truncated.toString().contains("UNK:"), wire);
+        }
+        assertEquals("ID:5A", getToken(parse("0D02235A"),
+            io.github.dsheirer.module.decode.ip.mototrbo.lrrp.token.ShortIdentity.class, TokenType.SHORT_IDENTITY).toString());
+        var status = getToken(parse("0B0722035235413717"),
+            io.github.dsheirer.module.decode.ip.mototrbo.lrrp.token.Response.class, TokenType.RESPONSE);
+        assertEquals(23, status.getCodeValue());
+        var extended = getToken(parse("0B082203523541378200"),
+            io.github.dsheirer.module.decode.ip.mototrbo.lrrp.token.Response.class, TokenType.RESPONSE);
+        assertEquals(256, extended.getCodeValue());
+        LRRPPacket longBody = parse("0D8102" + "00".repeat(130));
+        assertTrue(longBody.getHeader().isValid());
+        assertEquals(130, longBody.getHeader().getPayloadLength());
+        assertEquals(24, longBody.getHeader().getLength());
+        assertFalse(parse("0D8102" + "00".repeat(129)).getHeader().isValid());
+        assertTrue(parse("0D8110").getTokens().isEmpty());
+    }
+
     @Test
     void truncatedIntegerAndBareParameterStayWithinTheDeclaredPayload()
     {
         LRRPPacket truncated = new LRRPPacket(CorrectedBinaryMessage.loadHex("090231FF"), 0);
-        TriggerInterval interval = getToken(truncated, TriggerInterval.class, TokenType.TRIGGER_INTERVAL);
-        assertEquals(127, interval.getSeconds());
-        assertEquals(2, interval.getByteLength());
+        assertFalse(hasToken(truncated, TokenType.TRIGGER_INTERVAL));
+        assertTrue(truncated.toString().contains("UNK:31FF"));
         assertDoesNotThrow(truncated::toString);
 
         LRRPPacket bounded = new LRRPPacket(CorrectedBinaryMessage.loadHex("0901318458"), 0);
-        assertEquals(0, getToken(bounded, TriggerInterval.class, TokenType.TRIGGER_INTERVAL).getSeconds());
+        assertFalse(hasToken(bounded, TokenType.TRIGGER_INTERVAL));
         assertEquals(1, getConsumedBytes(bounded));
 
         LRRPPacket bare = new LRRPPacket(CorrectedBinaryMessage.loadHex("090142"), 0);

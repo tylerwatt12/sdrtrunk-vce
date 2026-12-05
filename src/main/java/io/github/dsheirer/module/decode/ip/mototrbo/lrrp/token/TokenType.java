@@ -39,7 +39,7 @@ public enum TokenType
 {
     //Tokens common to request and response packets
     IDENTITY("22", -1, "IDENTITY"),
-    UNKNOWN_23("23", 1, "UNKNOWN 23"),
+    SHORT_IDENTITY("23", 1, "IDENTITY"),
 
     //Request parameter tokens.  Integer values are 7-bit variable length integers (varints).
     TRIGGER_PERIODIC("34", 0, "PERIODIC", true), //Request meaning of 0x34.  See TIMESTAMP for the response meaning.
@@ -54,7 +54,7 @@ public enum TokenType
     //Response tokens and single-byte requested field flags
     TIMESTAMP("34", 5, "TIMESTAMP"),
     VERSION("36", 1, "VERSION"),
-    RESPONSE("37", -1, "RESPONSE"),
+    RESPONSE("37", -2, "RESPONSE"),
     SUCCESS( "38", 0, "SUCCESS"),
     REQUEST_3A("3A", 0,"REQUEST-3A"),
     ALTITUDE_ACCURACY("50", 0,"ALTITUDE ACCURACY"),
@@ -83,7 +83,7 @@ public enum TokenType
     /**
      * Tokens that have parameters in request packet messages
      */
-    private static EnumSet<TokenType> REQUEST_PARAMETER_TOKENS = EnumSet.of(IDENTITY, TRIGGER_PERIODIC,
+    private static EnumSet<TokenType> REQUEST_PARAMETER_TOKENS = EnumSet.of(IDENTITY, SHORT_IDENTITY, TRIGGER_PERIODIC,
             TRIGGER_INTERVAL, TRIGGER_CONDITION, TRIGGER_DISTANCE, REQUEST_PARAMETER_42, REQUEST_PARAMETER_44,
             REQUEST_61, REQUEST_73);
 
