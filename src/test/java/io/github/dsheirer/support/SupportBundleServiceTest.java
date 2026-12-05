@@ -425,6 +425,11 @@ class SupportBundleServiceTest
             var mapper = new ObjectMapper();
             var computer = mapper.readTree(entries.get("report.json")).get("computer_and_version");
             var application = mapper.readTree(entries.get("application-and-computer.json"));
+            var diagnostics = mapper.readTree(entries.get("report.json")).get("database_diagnostics");
+            assertNotNull(diagnostics);
+            assertEquals(diagnostics, application.get("database_diagnostics"));
+            assertEquals(Files.size(database), diagnostics.path("configuration").path("file_size_bytes").asLong());
+            assertEquals("unavailable", diagnostics.path("activity").path("read_status").asText());
             assertTrue(computer.has("cpu_model"));
             assertTrue(computer.has("system_memory_bytes"));
             assertTrue(computer.has("storage_device_model"));
@@ -467,6 +472,9 @@ class SupportBundleServiceTest
             assertEquals("ready", awaitReady(service, id).state());
             Map<String,String> entries = unzip(service.download(id).path());
             assertFalse(entries.containsKey("application-and-computer.json"));
+            var diagnostics = new ObjectMapper().readTree(entries.get("report.json")).get("database_diagnostics");
+            assertNotNull(diagnostics, "Small storage facts are included even without optional row exports");
+            assertEquals(-1L, diagnostics.path("activity").path("file_size_bytes").asLong());
             var computer = new ObjectMapper().readTree(entries.get("report.json")).get("computer_and_version");
             assertTrue(computer.has("version"));
             assertTrue(computer.has("build_timestamp"));

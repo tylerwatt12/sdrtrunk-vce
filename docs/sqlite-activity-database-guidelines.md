@@ -16,6 +16,30 @@ growth and inspect a representative `EXPLAIN QUERY PLAN`; small configuration ch
 Avoid speculative/audit rows when existing counters answer the user question. Clear meanings and migration boundaries
 are governed by [Database Migration Contract](database-migration.md).
 
+## Support-report storage diagnostics
+
+Every support report includes `database_diagnostics` in `report.json`; selecting application details also includes
+the same object in `application-and-computer.json`. Configuration and Activity file sizes and WAL sizes are separate
+byte measurements. The older `database_size_bytes` application field still means the configuration file only.
+
+Activity diagnostics include SQLite version, journal mode, logical page count/size and reusable freelist space.
+These distinguish main-file allocation, physical WAL footprint, logical database size and reusable pages; none is an
+exact live-event byte count. WAL file size alone does not identify how many frames still need checkpointing.
+`detailed_events` and `trunked_identity_call_buckets` each report oldest/newest timestamps, their elapsed span and
+the oldest observation's age at sampling. Buckets use their hour-start timestamps. A span describes endpoints,
+not continuous coverage, an exact row count, or the age of lifetime summaries. Empty history is distinct from an
+unavailable read. These global bounds do not establish one selected talkgroup's history.
+
+The allowlisted `statistics_status` entries retain their recorded values and update times. In particular,
+`retention_days` is the setting used by the last recorded cleanup, and deleted-row counts describe that bounded pass.
+They are not proof that the current contents cover that many days.
+
+Collection runs on the report worker, using read-only WAL-aware connections, a one-second SQL progress deadline
+and a 100 ms busy timeout. Boundary queries seek the existing time indexes in both directions with `LIMIT 1`.
+A missing index yields unavailable bounds instead of a scan. No event count, integrity scan, database copy,
+checkpoint, maintenance operation, personal path or raw SQLite error is included. File/WAL sizes are separate
+filesystem samples and may change while the receiver writes; timestamp bounds share one short read snapshot.
+
 ## Prefer Aggregates Over Full Events
 
 - Put lifetime totals in the existing entity summary row when the website only needs a current total.

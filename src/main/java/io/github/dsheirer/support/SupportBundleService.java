@@ -211,7 +211,9 @@ public final class SupportBundleService implements AutoCloseable
             try(OutputStream file = Files.newOutputStream(path); ZipOutputStream zip = new ZipOutputStream(file))
             {
                 Map<String,Object> computer = ComputerInformation.current().refresh(mDatabasePath);
-                writeJson(zip, "report.json", report(job.request, computer));
+                checkCancelled(job);
+                Map<String,Object> database = SupportDatabaseDiagnostics.collect(mDatabasePath);
+                writeJson(zip, "report.json", report(job.request, computer, database));
                 update(job, State.GENERATING, 10, "Adding app and computer details…",
                     "Added issue details");
                 checkCancelled(job);
@@ -219,7 +221,7 @@ public final class SupportBundleService implements AutoCloseable
                 Map<String,Object> health = safeHealthSnapshot();
                 if(job.request.sections.contains(Section.APPLICATION))
                 {
-                    writeJson(zip, "application-and-computer.json", machineInformation(computer));
+                    writeJson(zip, "application-and-computer.json", machineInformation(computer, database));
                     job.included.add(Section.APPLICATION.id);
                 }
                 if(job.request.sections.contains(Section.HEALTH))
@@ -476,7 +478,7 @@ public final class SupportBundleService implements AutoCloseable
         }
     }
 
-    private Map<String,Object> report(Request request, Map<String,Object> computer)
+    private Map<String,Object> report(Request request, Map<String,Object> computer, Map<String,Object> database)
     {
         LinkedHashMap<String,Object> report = new LinkedHashMap<>();
         report.put("title", request.title);
@@ -487,15 +489,17 @@ public final class SupportBundleService implements AutoCloseable
         report.put("steps_to_reproduce", request.steps);
         report.put("created_at", Instant.now().toString());
         report.put("computer_and_version", computer);
+        report.put("database_diagnostics", database);
         return report;
     }
 
-    private Map<String,Object> machineInformation(Map<String,Object> computer)
+    private Map<String,Object> machineInformation(Map<String,Object> computer, Map<String,Object> database)
     {
         Runtime runtime = Runtime.getRuntime();
         LinkedHashMap<String,Object> information = new LinkedHashMap<>(computer);
         information.put("jvm_memory_in_use_bytes", runtime.totalMemory() - runtime.freeMemory());
         information.put("database_size_bytes", fileSize(mDatabasePath));
+        information.put("database_diagnostics", database);
         return information;
     }
 
