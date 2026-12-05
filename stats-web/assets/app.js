@@ -10714,7 +10714,8 @@ function normalizeReceiverHealthSnapshot(value) {
   const computer = Object.fromEntries([
     'application', 'version', 'update_track', 'update_build', 'build_timestamp', 'operating_system',
     'operating_system_version', 'architecture', 'cpu_model', 'processors_available', 'installed_memory_bytes',
-    'system_memory_bytes', 'jvm_memory_limit_bytes', 'java_version', 'java_vendor', 'application_uptime_ms'
+    'system_memory_bytes', 'jvm_memory_limit_bytes', 'java_version', 'java_vendor', 'application_uptime_ms',
+    'storage_device_model', 'storage_device_type', 'storage_filesystem', 'hardware_detection_status'
   ].filter((key) => typeof rawComputer[key] === 'string' || typeof rawComputer[key] === 'number')
     .map((key) => [key, typeof rawComputer[key] === 'string' ? rawComputer[key].slice(0, 256) : rawComputer[key]]));
   return {
@@ -31618,13 +31619,16 @@ function receiverHealthComputerFacts(computer) {
     ['Logical processors available to VCE', typeof processors === 'number' && Number.isInteger(processors) &&
       processors > 0 ? number(processors) : 'Unavailable'],
     ['Installed RAM', memory('installed_memory_bytes')],
+    ['RAM available to the operating system', memory('system_memory_bytes')],
     ['VCE memory limit', memory('jvm_memory_limit_bytes')],
     ['Java version', text('java_version')], ['Java vendor', text('java_vendor')],
-    ['Application uptime', uptimeText]
+    ['Application uptime', uptimeText],
+    ['Activity storage device', text('storage_device_model')],
+    ['Activity storage type', text('storage_device_type')],
+    ['Activity filesystem', text('storage_filesystem')],
+    ['Last hardware check', ({ available: 'Complete', partial: 'Some details unavailable',
+      timed_out: 'Timed out', unavailable: 'Unavailable' })[computer?.hardware_detection_status] || 'Unavailable']
   ];
-  if (typeof computer?.system_memory_bytes === 'number' && computer.system_memory_bytes > 0) {
-    facts.splice(10, 0, ['RAM available to the operating system', memory('system_memory_bytes')]);
-  }
   return facts;
 }
 

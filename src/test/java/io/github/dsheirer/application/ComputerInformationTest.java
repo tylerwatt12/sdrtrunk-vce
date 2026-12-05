@@ -1,199 +1,173 @@
-/*
- * *****************************************************************************
- * Copyright (C) 2026 Dennis Sheirer
- * *****************************************************************************
- */
+/* Copyright (C) 2026 Dennis Sheirer. SPDX-License-Identifier: GPL-3.0-or-later */
 package io.github.dsheirer.application;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class ComputerInformationTest
 {
     private static final long GIB = 1024L * 1024L * 1024L;
+    private static final Path DATABASE = Path.of("build", "isolated", "sdrtrunk.sqlite");
+    private static final String COMPLETE = "cpu_model=Example CPU\ninstalled_memory_bytes=17179869184\n" +
+        "system_memory_bytes=16106127360\nstorage_device_model=Example NVMe\n" +
+        "storage_device_type=SSD\nstorage_filesystem=ExampleFS\n";
 
-    @Test
-    void cachesStaticMacDiscoveryButRefreshesApplicationUptime()
+    @Test void platformIndependentFactsDistinguishMemoryAndCacheOnlyTheHardware()
     {
-        FakeProbe probe = new FakeProbe("Mac OS X", "Apple M3 Pro\n34359738368\n", Map.of());
-        AtomicLong uptime = new AtomicLong(1000L);
-        ComputerInformation information = new ComputerInformation(probe, uptime::get);
-        assertTrue(probe.commands.isEmpty(), "Construction must not start platform discovery");
-        Map<String,Object> first = information.snapshot();
-        assertEquals("Apple M3 Pro", first.get("cpu_model"));
-        assertEquals(32 * GIB, first.get("installed_memory_bytes"));
-        assertEquals(2 * GIB, first.get("jvm_memory_limit_bytes"));
-        assertEquals(8L, first.get("processors_available"));
-        assertEquals(1000L, first.get("application_uptime_ms"));
-        assertEquals(List.of("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string", "hw.memsize"),
-            probe.commands.getFirst());
-        assertEquals(List.of(2000L), probe.timeouts);
-        uptime.set(2000L);
-        assertEquals(2000L, information.snapshot().get("application_uptime_ms"));
-        assertEquals(1, probe.commands.size(), "HTTP polling and support reports reuse cached static metadata");
-        assertEquals(1000L, first.get("application_uptime_ms"), "Published snapshots remain immutable");
-    }
-
-    @Test
-    void windowsQueriesOnlyProcessorNameAndInstalledMemoryCapacity()
-    {
-        FakeProbe probe = new FakeProbe("Windows 11", "CPU=Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz\r\n" +
-            "RAM=17179869184\r\n", Map.of());
-        Map<String,Object> snapshot = new ComputerInformation(probe, () -> 0L).snapshot();
-        assertEquals("Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz", snapshot.get("cpu_model"));
-        assertEquals(16 * GIB, snapshot.get("installed_memory_bytes"));
-        assertEquals(List.of(10000L), probe.timeouts, "Cold PowerShell/CIM startup needs more than two seconds");
-        String command = String.join(" ", probe.commands.getFirst());
-        assertTrue(command.contains("Win32_Processor"));
-        assertTrue(command.contains("Win32_PhysicalMemory"));
-        assertFalse(command.contains("SerialNumber"));
-        assertFalse(command.contains("Win32_ComputerSystem"));
-        assertFalse(command.contains("Format-List"));
-    }
-
-    @Test
-    void windowsPreservesEachAvailableHardwareFact()
-    {
-        for(String output: List.of("RAM=17179869184\r\n", "CPU=\r\nRAM=17179869184\r\n"))
+        for(String os: List.of("Windows 10", "Mac OS X", "Linux", "FreeBSD", "Other OS"))
         {
-            FakeProbe probe = new FakeProbe("Windows 11", output, Map.of());
-            Map<String,Object> snapshot = new ComputerInformation(probe, () -> 0L).snapshot();
-            assertEquals("Unavailable", snapshot.get("cpu_model"));
-            assertEquals(16 * GIB, snapshot.get("installed_memory_bytes"));
+            FakeProbe probe = new FakeProbe(os, COMPLETE, "completed");
+            AtomicLong uptime = new AtomicLong(1000);
+            var information = new ComputerInformation(probe, uptime::get);
+            assertEquals(0, probe.calls);
+            var first = information.snapshot(DATABASE);
+            assertEquals("Example CPU", first.get("cpu_model"));
+            assertEquals(16 * GIB, first.get("installed_memory_bytes"));
+            assertEquals(15 * GIB, first.get("system_memory_bytes"));
+            assertEquals(2 * GIB, first.get("jvm_memory_limit_bytes"));
+            assertEquals("Example NVMe", first.get("storage_device_model"));
+            assertEquals("SSD", first.get("storage_device_type"));
+            assertEquals("available", first.get("hardware_detection_status"));
+            uptime.set(2000);
+            assertEquals(2000L, information.snapshot(DATABASE).get("application_uptime_ms"));
+            assertEquals(1000L, first.get("application_uptime_ms"));
+            assertEquals(1, probe.calls);
         }
-        for(String output: List.of("CPU=AMD Ryzen 7 7840U\r\n", "CPU=AMD Ryzen 7 7840U\r\nRAM=invalid\r\n"))
-        {
-            FakeProbe probe = new FakeProbe("Windows 11", output, Map.of());
-            Map<String,Object> snapshot = new ComputerInformation(probe, () -> 0L).snapshot();
-            assertEquals("AMD Ryzen 7 7840U", snapshot.get("cpu_model"));
-            assertEquals("Unavailable", snapshot.get("installed_memory_bytes"));
-        }
-        FakeProbe failed = new FakeProbe("Windows 11", null, Map.of());
-        Map<String,Object> snapshot = new ComputerInformation(failed, () -> 0L).snapshot();
-        assertEquals("Unavailable", snapshot.get("cpu_model"));
-        assertEquals("Unavailable", snapshot.get("installed_memory_bytes"));
-        assertEquals(2 * GIB, snapshot.get("jvm_memory_limit_bytes"));
     }
 
-    @Test
-    void commandCollectsHardwareAfterTwoSecondsAndHonorsItsDeadline() throws Exception
+    @Test void partialOrFailedDiscoveryNeverSubstitutesHeapForRealRam()
     {
-        Path java = Path.of(System.getProperty("java.home"), "bin",
-            System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
-        List<String> command = List.of(java.toString(), "-cp",
-            Path.of(ComputerInformationTest.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(),
-            DelayedHardwareOutput.class.getName());
-        ComputerInformation.SystemProbe probe = new ComputerInformation.SystemProbe();
-        assertEquals("Delayed CPU", ComputerInformation.parseWindowsHardware(probe.command(command, 10000)).cpuModel());
-        assertNull(probe.command(command, 100), "Timed-out discovery must return without waiting for the child");
+        var partial = new ComputerInformation(new FakeProbe("Linux", "system_memory_bytes=16106127360\n", "completed"), () -> 0L)
+            .snapshot(DATABASE);
+        assertEquals("Unavailable", partial.get("cpu_model"));
+        assertEquals("Unavailable", partial.get("installed_memory_bytes"));
+        assertEquals(15 * GIB, partial.get("system_memory_bytes"));
+        assertEquals("partial", partial.get("hardware_detection_status"));
+        var failed = new ComputerInformation(new FakeProbe("Other", null, "completed"), () -> -1L).snapshot(DATABASE);
+        assertEquals("unavailable", failed.get("hardware_detection_status"));
+        assertEquals("Unavailable", failed.get("installed_memory_bytes"));
+        assertEquals(2 * GIB, failed.get("jvm_memory_limit_bytes"));
+        assertEquals(0L, failed.get("application_uptime_ms"));
+    }
+
+    @Test void explicitReportRefreshRetriesFailuresAndRetainsEachEarlierSuccessfulField()
+    {
+        FakeProbe probe = new FakeProbe("Windows 10", "cpu_model=Example CPU\n", "timed_out");
+        var information = new ComputerInformation(probe, () -> 0L);
+        assertEquals("timed_out", information.snapshot(DATABASE).get("hardware_detection_status"));
+        probe.results.add(new ComputerInformation.Discovery("installed_memory_bytes=17179869184\n", "completed"));
+        var refreshed = information.refresh(DATABASE);
+        assertEquals("Example CPU", refreshed.get("cpu_model"));
+        assertEquals(16 * GIB, refreshed.get("installed_memory_bytes"));
+        assertEquals(2, probe.calls);
+        information.snapshot(DATABASE);
+        assertEquals(2, probe.calls);
+        // A different data volume must not inherit a previous disk's model, type, or cached memory results.
+        probe.results.add(new ComputerInformation.Discovery(null, "unavailable"));
+        assertEquals("Unavailable", information.snapshot(Path.of("build", "other", "sdrtrunk.sqlite")).get("cpu_model"));
+    }
+
+    @Test void cachedStatusRemainsReadableDuringAReportRefresh() throws Exception
+    {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        FakeProbe probe = new FakeProbe("Linux", COMPLETE, "completed") {
+            @Override public ComputerInformation.Discovery hardware(Path directory) {
+                if(calls > 0) {
+                    entered.countDown();
+                    try { assertTrue(release.await(5, TimeUnit.SECONDS)); }
+                    catch(InterruptedException e) { throw new RuntimeException(e); }
+                }
+                return super.hardware(directory);
+            }
+        };
+        var information = new ComputerInformation(probe, () -> 0L);
+        information.snapshot(DATABASE);
+        probe.results.add(new ComputerInformation.Discovery(COMPLETE, "completed"));
+        Thread refresh = new Thread(() -> information.refresh(DATABASE));
+        refresh.start();
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            assertTimeoutPreemptively(java.time.Duration.ofSeconds(1), () ->
+                assertEquals("Example CPU", information.snapshot(DATABASE).get("cpu_model")));
+        } finally { release.countDown(); refresh.join(2000); }
+        assertFalse(refresh.isAlive());
+    }
+
+    @Test void helperDeadlinePreservesCompletedFieldsAndReapsItsProcess() throws Exception
+    {
+        var probe = new ComputerInformation.SystemProbe();
+        var result = probe.command(childCommand(), 1500);
+        assertEquals("timed_out", result.status());
+        assertEquals("Delayed CPU", ComputerInformation.parseHardware(result.output()).get("cpu_model"));
+        long pid = Long.parseLong(result.output().lines().filter(line -> line.startsWith("pid="))
+            .findFirst().orElseThrow().substring(4));
+        assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
+        long childPid = Long.parseLong(result.output().lines().filter(line -> line.startsWith("child_pid="))
+            .findFirst().orElseThrow().substring(10));
+        assertFalse(ProcessHandle.of(childPid).map(ProcessHandle::isAlive).orElse(false));
+        assertEquals("unavailable", probe.command(List.of("nonexistent-hardware-command-3bc858"), 100).status());
+    }
+
+    private static List<String> childCommand() throws Exception
+    {
+        Path java = Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+        return List.of(java.toString(), "-cp", Path.of(ComputerInformationTest.class.getProtectionDomain()
+            .getCodeSource().getLocation().toURI()).toString(), DelayedHardwareOutput.class.getName());
     }
 
     public static final class DelayedHardwareOutput
     {
-        public static void main(String[] arguments) throws InterruptedException
+        public static void main(String[] arguments) throws Exception
         {
-            Thread.sleep(2200);
-            System.out.println("CPU=Delayed CPU");
-            System.out.println("RAM=17179869184");
+            if(arguments.length > 0) { Thread.sleep(20000); return; }
+            Process child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
+                "-cp", System.getProperty("java.class.path"), DelayedHardwareOutput.class.getName(), "child")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            System.out.println("cpu_model=Delayed CPU");
+            System.out.println("pid=" + ProcessHandle.current().pid());
+            System.out.println("child_pid=" + child.pid());
+            System.out.flush();
+            child.waitFor();
         }
     }
 
-    @Test
-    void linuxSeparatesOsUsableMemoryFromUnknownInstalledCapacity()
+    @Test void allowlistRejectsPrivateMalformedAndUnsupportedValues()
     {
-        FakeProbe probe = new FakeProbe("Linux", null, Map.of(
-            Path.of("/proc/cpuinfo"), "processor : 0\nmodel name : AMD Ryzen 7 7840U\nSerial : private-serial\n",
-            Path.of("/proc/meminfo"), "MemTotal:       16000000 kB\nMemFree: 4000000 kB\n"));
-        Map<String,Object> snapshot = new ComputerInformation(probe, () -> 3000L).snapshot();
-        assertEquals("AMD Ryzen 7 7840U", snapshot.get("cpu_model"));
-        assertEquals("Unavailable", snapshot.get("installed_memory_bytes"));
-        assertEquals(16_000_000L * 1024, snapshot.get("system_memory_bytes"));
-        assertEquals(2 * GIB, snapshot.get("jvm_memory_limit_bytes"));
-        assertTrue(probe.commands.isEmpty());
-        assertFalse(snapshot.toString().contains("private-serial"));
-    }
-
-    @Test
-    void unavailableDiscoveryNeverSubstitutesHeapForInstalledRam()
-    {
-        FakeProbe probe = new FakeProbe("Mac OS X", null, Map.of());
-        Map<String,Object> snapshot = new ComputerInformation(probe, () -> -10L).snapshot();
-        assertEquals("Unavailable", snapshot.get("cpu_model"));
-        assertEquals("Unavailable", snapshot.get("installed_memory_bytes"));
-        assertEquals(2 * GIB, snapshot.get("jvm_memory_limit_bytes"));
-        assertEquals(0L, snapshot.get("application_uptime_ms"));
-        assertEquals(Set.of("application", "version", "update_track", "update_build", "build_timestamp",
-            "operating_system", "operating_system_version", "architecture", "cpu_model", "processors_available",
-            "installed_memory_bytes", "system_memory_bytes", "jvm_memory_limit_bytes", "java_version", "java_vendor",
-            "application_uptime_ms"), snapshot.keySet());
-    }
-
-    @Test
-    void malformedOrPrivateValuesHaveSafeUnavailableFallbacks()
-    {
+        var facts = ComputerInformation.parseHardware(COMPLETE + "hostname=private-host\nserial_number=private-serial\n" +
+            "storage_device_model=/Users/person/private\nstorage_device_type=NVMe\ninstalled_memory_bytes=-10\n");
+        assertEquals(6, facts.size());
+        assertFalse(facts.toString().contains("private"));
+        assertEquals("Unavailable", facts.get("storage_device_model"));
+        assertEquals("Unavailable", facts.get("storage_device_type"));
+        assertEquals("Unavailable", facts.get("installed_memory_bytes"));
         for(String value: List.of("/Users/person/private", "C:\\Users\\person", "https://private.example",
             "person@example.com", "line\nprivate", "a".repeat(257), "person@example.com @ 2.40GHz"))
         {
             assertEquals("Unavailable", ComputerInformation.safeText(value));
             assertEquals("Unavailable", ComputerInformation.safeCpuModel(value));
         }
-        assertEquals("Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz",
-            ComputerInformation.safeCpuModel("Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz"));
+        assertEquals("Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz", ComputerInformation.safeCpuModel("Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz"));
         assertEquals("Unavailable", ComputerInformation.safeCpuModel("CPU\t@ 2.40GHz"));
-        assertEquals("Unavailable", ComputerInformation.safeCpuModel("CPU\n@ 2.40GHz"));
-        assertEquals("Unavailable", ComputerInformation.safeText(null));
-        assertEquals("Apple M3", ComputerInformation.safeText(" Apple M3 "));
-        assertNull(ComputerInformation.cpuFromLinux("processor : 0\nHardware : device\n"));
-        assertEquals(0L, ComputerInformation.memoryFromLinux("MemTotal: 999999999999999999 kB"));
-        assertEquals(0L, ComputerInformation.memoryFromLinux("MemTotal: 4 GB"));
-        assertEquals(0L, ComputerInformation.parseHardwareLines("CPU\ninvalid\n").installedMemoryBytes());
-        assertNull(ComputerInformation.parseHardwareLines("unexpected extra output\nCPU\n4\n").cpuModel());
+        assertEquals("Unavailable", ComputerInformation.parseHardware("system_memory_bytes=9999999999999999999999\n").get("system_memory_bytes"));
     }
 
-    private static final class FakeProbe implements ComputerInformation.Probe
+    private static class FakeProbe implements ComputerInformation.Probe
     {
-        private final String osName;
-        private final String output;
-        private final Map<Path,String> files;
-        private final List<List<String>> commands = new ArrayList<>();
-        private final List<Long> timeouts = new ArrayList<>();
-
-        private FakeProbe(String osName, String output, Map<Path,String> files)
-        {
-            this.osName = osName;
-            this.output = output;
-            this.files = files;
-        }
-
-        @Override public String property(String name)
-        {
-            return switch(name)
-            {
-                case "os.name" -> osName;
-                case "os.version" -> "1.2";
-                case "os.arch" -> "aarch64";
-                case "java.version" -> "25.0.1";
-                case "java.vendor" -> "Example Java";
-                default -> throw new AssertionError("Unexpected property: " + name);
-            };
-        }
-        @Override public String command(List<String> arguments, long timeoutMilliseconds)
-        {
-            commands.add(arguments);
-            timeouts.add(timeoutMilliseconds);
-            return output;
-        }
-        @Override public String file(Path path) { return files.get(path); }
+        final ArrayDeque<ComputerInformation.Discovery> results = new ArrayDeque<>();
+        final String os;
+        int calls;
+        FakeProbe(String os, String output, String status) { this.os = os; results.add(new ComputerInformation.Discovery(output, status)); }
+        @Override public String property(String name) { return name.equals("os.name") ? os : "test"; }
+        @Override public ComputerInformation.Discovery hardware(Path directory) { calls++; return results.remove(); }
         @Override public int processors() { return 8; }
         @Override public long heapLimitBytes() { return 2 * GIB; }
     }

@@ -1,0 +1,4 @@
+<configuration>
+    <!-- The isolated hardware helper must not open application logs or print library diagnostics. -->
+    <root level="OFF"/>
+</configuration>

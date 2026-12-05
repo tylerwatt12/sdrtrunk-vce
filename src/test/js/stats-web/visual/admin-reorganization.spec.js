@@ -628,7 +628,9 @@ test('page access preserves all nineteen backend policies and every tier option'
   }
 });
 
-test('computer and version has its own first navigation entry, live details, and copy feedback', async ({ page }) => {
+for (const theme of ['light', 'dark']) for (const width of [1280, 390]) {
+test(`computer and version has its own first navigation entry, live details, and copy feedback ${theme} ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 });
   await page.addInitScript(() => {
     window.computerCopyText = '';
     window.computerCopyDenied = false;
@@ -637,23 +639,36 @@ test('computer and version has its own first navigation entry, live details, and
       window.computerCopyText = text;
     } } });
   });
-  const options = { healthDocument: { computer: { application: 'VCE', version: '0.6.2-test',
+  const options = { theme, healthDocument: { computer: { application: 'VCE', version: '0.6.2-test',
     operating_system: 'Example OS', cpu_model: 'Example receiver processor',
     processors_available: 8, installed_memory_bytes: 32 * 1073741824,
+    system_memory_bytes: 31 * 1073741824, storage_device_model: 'Example NVMe 1 TB',
+    storage_device_type: 'SSD', storage_filesystem: 'NTFS', hardware_detection_status: 'available',
+    serial_number: 'private-serial-must-not-appear',
     jvm_memory_limit_bytes: 2 * 1073741824, application_uptime_ms: 60_000,
     hostname: 'private-host-must-not-appear' } } };
   const app = await openAdmin(page, 'computer', [], options);
   const navigation = page.getByRole('navigation', { name: 'Administration sections' });
-  await expect(navigation.getByRole('link').first()).toHaveText('Computer & version');
+  if (width >= 768) await expect(navigation.getByRole('link').first()).toHaveText('Computer & version');
+  else await expect(navigation.getByRole('combobox')).toHaveValue('computer');
   await expect(page.getByRole('heading', { level: 1, name: 'Computer & version', exact: true })).toBeVisible();
   const details = page.locator('.receiver-computer-page');
   await expect(details.locator('.receiver-health-section-body')).toBeVisible();
   await expect(details).toContainText('Example receiver processor');
   await expect(details).toContainText('32.0 GiB');
+  await expect(details).toContainText('31.0 GiB');
+  await expect(details).toContainText('Example NVMe 1 TB');
+  await expect(details).toContainText('SSD');
+  await expect(details).not.toContainText('private-serial-must-not-appear');
+  await page.getByRole('button', { name: 'Collapse player', exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath('computer-hardware.png'), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(details).not.toContainText('private-host-must-not-appear');
   await details.getByRole('button', { name: 'Copy details', exact: true }).click();
   await expect(details.getByRole('status')).toHaveText('Computer and version details copied.');
   expect(await page.evaluate(() => window.computerCopyText)).toContain('Version: 0.6.2-test');
+  expect(await page.evaluate(() => window.computerCopyText)).toContain('Activity storage device: Example NVMe 1 TB');
+  expect(await page.evaluate(() => window.computerCopyText)).not.toContain('private-serial-must-not-appear');
   expect(await page.evaluate(() => window.computerCopyText)).not.toContain('private-host-must-not-appear');
   await page.evaluate(() => { window.computerCopyDenied = true; });
   await details.getByRole('button', { name: 'Copy details', exact: true }).click();
@@ -663,23 +678,34 @@ test('computer and version has its own first navigation entry, live details, and
   await details.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(details).toContainText('0.6.2-refreshed');
   await expect(details.getByRole('button', { name: 'Refresh', exact: true })).toBeFocused();
+  options.healthDocument.computer.storage_device_model = 'Unavailable';
+  options.healthDocument.computer.storage_device_type = 'Unavailable';
+  options.healthDocument.computer.hardware_detection_status = 'timed_out';
+  await details.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(details).toContainText('Timed out');
+  await expect(details).not.toContainText('Example NVMe 1 TB');
+  await expect(details).toContainText('Example receiver processor');
   options.healthError = true;
   await details.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(details.locator(':scope > .ui-notice')).toHaveText(
     'Live status is delayed. Showing the last computer details received.');
   await expect(details).toContainText('0.6.2-refreshed');
   options.healthError = false;
-  await navigation.getByRole('link', { name: 'Receiver status', exact: true }).click();
+  if (width >= 768) await navigation.getByRole('link', { name: 'Receiver status', exact: true }).click();
+  else await navigation.getByRole('combobox').selectOption('health');
   await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.receiver-health-overview').getByRole('button', { name: 'Computer & version', exact: true }))
     .toHaveCount(0);
   await page.getByRole('tab', { name: 'Diagnostics', exact: true }).click();
   await expect(page.locator('[data-receiver-health-section="computer"]')).toHaveCount(0);
-  await navigation.getByRole('link', { name: 'Computer & version', exact: true }).click();
+  if (width >= 768) await navigation.getByRole('link', { name: 'Computer & version', exact: true }).click();
+  else await navigation.getByRole('combobox').selectOption('computer');
   await expect(details.locator('.receiver-health-section-body')).toBeVisible();
   await expect(details.getByRole('status')).toHaveCount(0);
   expect(app.requests.filter(path => path === '/api/v1/receiver-health').length).toBeGreaterThanOrEqual(3);
 });
+
+}
 
 test('a completed computer copy does not put feedback on a page opened afterward', async ({ page }) => {
   await page.addInitScript(() => {

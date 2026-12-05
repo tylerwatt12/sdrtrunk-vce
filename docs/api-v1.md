@@ -140,6 +140,18 @@ instead of guessing a resource type from whichever fields happen to be present.
 | `GET /api/v1/diagnostics/tuners` | Passive tuner diagnostic targets. Administrator access is required. |
 | `GET /api/v1/receiver-health` | Bounded receiver-health snapshot. Administrator access is required. |
 
+The administrator health snapshot's `computer` object and support reports share hardware facts. `cpu_model`
+identifies the processor; `installed_memory_bytes` is reported physical memory capacity, `system_memory_bytes`
+is total RAM usable by the OS, and `jvm_memory_limit_bytes` is VCE's separate heap ceiling. Installed capacity
+can be unavailable when the OS does not expose memory modules without extra permissions.
+`storage_device_model`, `storage_device_type` and `storage_filesystem` describe the volume backing the paired
+configuration and Activity databases. Media type is reported as SSD, HDD, Removable, Virtual, Mixed, or
+Unavailable; unsupported or unresolved device mappings are not guessed. Serial numbers and filesystem paths
+are excluded. `hardware_detection_status` is `available`, `partial`, `timed_out`, or `unavailable`.
+Hardware discovery is cached during normal polling. Preparing a support report refreshes discovery with a
+ten-second deadline and retains independently successful earlier fields if a recheck fails. Unavailable facts
+use the string `Unavailable`; memory values, when available, are integer bytes.
+
 Common statistics collection parameters are `limit`, `offset`, `q`, `sort`, and `direction`. `limit` defaults to 100
 and must be between 1 and 500; `offset` must be between 0 and 100,000. Detailed activity uses the positive `before_id` cursor.
 Every database materializer also has a 20,000-row emergency ceiling. Normal endpoint and export limits are lower.

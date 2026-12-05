@@ -147,6 +147,8 @@ const computer = {
   build_timestamp: '2026-10-09T12:00:00.000+0000', operating_system: 'Test OS', operating_system_version: '1.2',
   architecture: 'aarch64', cpu_model: 'Example processor', processors_available: 8,
   installed_memory_bytes: 32 * 1073741824, jvm_memory_limit_bytes: 2 * 1073741824,
+  storage_device_model: 'Example NVMe', storage_device_type: 'SSD', storage_filesystem: 'NTFS',
+  hardware_detection_status: 'available', serial_number: 'must-not-be-rendered',
   java_version: '25.0.1', java_vendor: 'Example Java', application_uptime_ms: 93780000,
   hostname: 'must-not-be-rendered', network_address: 'must-not-be-copied'
 };
@@ -156,6 +158,10 @@ assert.equal(normalizedComputer.network_address, undefined);
 const facts = plain(context.computerFacts(normalizedComputer));
 const factValue = (label, values = facts) => values.find(([name]) => name === label)?.[1];
 assert.equal(factValue('Installed RAM'), '32.0 GiB');
+assert.equal(factValue('Activity storage device'), 'Example NVMe');
+assert.equal(factValue('Activity storage type'), 'SSD');
+assert.equal(factValue('Last hardware check'), 'Complete');
+assert.equal(normalizedComputer.serial_number, undefined);
 assert.equal(factValue('VCE memory limit'), '2.0 GiB');
 assert.equal(factValue('Application uptime'), '1d 2h 3m');
 assert.equal(factValue('Logical processors available to VCE'), '8');
@@ -163,6 +169,8 @@ assert.equal(factValue('Operating system'), 'Test OS · 1.2');
 const unavailableFacts = plain(context.computerFacts({ installed_memory_bytes: 'Unavailable',
   jvm_memory_limit_bytes: 2 * 1073741824, application_uptime_ms: -1, processors_available: Number.NaN,
   system_memory_bytes: 16 * 1073741824 }));
+assert.equal(factValue('Activity storage type', unavailableFacts), 'Unavailable');
+assert.equal(factValue('Last hardware check', plain(context.computerFacts({ hardware_detection_status: 'timed_out' }))), 'Timed out');
 assert.equal(factValue('Installed RAM', unavailableFacts), 'Unavailable', 'Heap limit never substitutes for RAM.');
 assert.equal(factValue('RAM available to the operating system', unavailableFacts), '16.0 GiB');
 assert.equal(factValue('Application uptime', unavailableFacts), 'Unavailable');

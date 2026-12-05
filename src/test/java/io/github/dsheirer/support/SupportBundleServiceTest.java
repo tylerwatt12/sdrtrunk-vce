@@ -426,6 +426,10 @@ class SupportBundleServiceTest
             var computer = mapper.readTree(entries.get("report.json")).get("computer_and_version");
             var application = mapper.readTree(entries.get("application-and-computer.json"));
             assertTrue(computer.has("cpu_model"));
+            assertTrue(computer.has("system_memory_bytes"));
+            assertTrue(computer.has("storage_device_model"));
+            assertTrue(computer.has("storage_device_type"));
+            assertTrue(computer.has("hardware_detection_status"));
             assertTrue(computer.has("installed_memory_bytes"));
             assertTrue(computer.has("jvm_memory_limit_bytes"));
             computer.fields().forEachRemaining(entry -> assertEquals(entry.getValue(), application.get(entry.getKey())));

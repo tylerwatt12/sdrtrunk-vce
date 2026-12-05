@@ -5,14 +5,14 @@
  */
 package io.github.dsheirer.application;
 
+import io.github.dsheirer.database.SdrTrunkDatabasePath;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -21,21 +21,19 @@ import java.util.function.LongSupplier;
 /**
  * Allowlisted application and computer facts shared by administrator status and support reports. Static discovery
  * is lazy and cached; callers invoke snapshot only on their observer workers, never on receiver callbacks. No host,
- * account, serial, network identity, JVM arguments, or installation paths are collected.
+ * account, serial, network identity, JVM arguments, or installation paths are exported.
  */
 public final class ComputerInformation
 {
     private static final String UNAVAILABLE = "Unavailable";
     private static final int MAXIMUM_TEXT_LENGTH = 256;
-    private static final int MAXIMUM_FILE_BYTES = 64 * 1024;
-    private static final int MAXIMUM_COMMAND_BYTES = 4096;
-    private static final long COMMAND_TIMEOUT_MILLISECONDS = 2000;
-    private static final long WINDOWS_COMMAND_TIMEOUT_MILLISECONDS = 10000;
+    private static final int MAXIMUM_COMMAND_BYTES = 16 * 1024;
+    private static final long COMMAND_TIMEOUT_MILLISECONDS = 10_000;
     private static final ComputerInformation CURRENT = new ComputerInformation(new SystemProbe(),
         () -> ManagementFactory.getRuntimeMXBean().getUptime());
     private final Probe mProbe;
     private final LongSupplier mUptime;
-    private volatile Map<String,Object> mStaticInformation;
+    private volatile CachedDiscovery mHardware;
 
     ComputerInformation(Probe probe, LongSupplier uptime)
     {
@@ -50,138 +48,98 @@ public final class ComputerInformation
 
     public Map<String,Object> snapshot()
     {
-        Map<String,Object> information = mStaticInformation;
-        if(information == null)
+        return snapshot(SdrTrunkDatabasePath.getDatabasePath());
+    }
+
+    public Map<String,Object> snapshot(Path database)
+    {
+        return snapshot(database, false);
+    }
+
+    /** A user-requested support report may retry unavailable discovery without polling native hardware again. */
+    public Map<String,Object> refresh(Path database)
+    {
+        return snapshot(database, true);
+    }
+
+    private Map<String,Object> snapshot(Path database, boolean refresh)
+    {
+        Path directory = database.toAbsolutePath().normalize().getParent();
+        CachedDiscovery cached = mHardware;
+        boolean sameDirectory = cached != null && cached.directory().equals(directory);
+        if(!sameDirectory || refresh)
         {
             synchronized(this)
             {
-                information = mStaticInformation;
-                if(information == null)
+                cached = mHardware;
+                sameDirectory = cached != null && cached.directory().equals(directory);
+                if(!sameDirectory || refresh)
                 {
-                    information = discover(mProbe);
-                    mStaticInformation = information;
+                    Discovery result = mProbe.hardware(directory);
+                    Map<String,Object> facts = new LinkedHashMap<>(parseHardware(result.output()));
+                    // Preserve independently successful earlier observations when a user-requested recheck fails.
+                    if(sameDirectory)
+                        cached.facts().forEach((key, value) -> {
+                            if(UNAVAILABLE.equals(facts.get(key))) facts.put(key, value);
+                        });
+                    cached = new CachedDiscovery(directory, Map.copyOf(facts), discoveryStatus(result, facts));
+                    mHardware = cached;
                 }
             }
         }
-        LinkedHashMap<String,Object> snapshot = new LinkedHashMap<>(information);
-        snapshot.put("application_uptime_ms", Math.max(0L, mUptime.getAsLong()));
-        return Map.copyOf(snapshot);
-    }
-
-    private static Map<String,Object> discover(Probe probe)
-    {
-        String osName = safeText(probe.property("os.name"));
-        Hardware hardware = hardware(osName, probe);
-        LinkedHashMap<String,Object> information = new LinkedHashMap<>();
+        LinkedHashMap<String,Object> information = new LinkedHashMap<>(cached.facts());
+        information.put("hardware_detection_status", cached.status());
+        String osName = safeText(mProbe.property("os.name"));
         information.put("application", safeText(ApplicationInfo.getDisplayName()));
         information.put("version", safeText(ApplicationInfo.getVersion()));
         information.put("update_track", safeText(ApplicationInfo.getUpdateTrack()));
         information.put("update_build", safeText(ApplicationInfo.getUpdateBuild()));
         information.put("build_timestamp", safeText(ApplicationInfo.getBuildTimestamp()));
         information.put("operating_system", osName);
-        information.put("operating_system_version", safeText(probe.property("os.version")));
-        information.put("architecture", safeText(probe.property("os.arch")));
-        information.put("cpu_model", safeCpuModel(hardware.cpuModel()));
-        information.put("processors_available", positive(probe.processors()));
-        information.put("installed_memory_bytes", positive(hardware.installedMemoryBytes()));
-        information.put("system_memory_bytes", positive(hardware.systemMemoryBytes()));
-        information.put("jvm_memory_limit_bytes", positive(probe.heapLimitBytes()));
-        information.put("java_version", safeText(probe.property("java.version")));
-        information.put("java_vendor", safeText(probe.property("java.vendor")));
+        information.put("operating_system_version", safeText(mProbe.property("os.version")));
+        information.put("architecture", safeText(mProbe.property("os.arch")));
+        information.put("processors_available", positive(mProbe.processors()));
+        information.put("jvm_memory_limit_bytes", positive(mProbe.heapLimitBytes()));
+        information.put("java_version", safeText(mProbe.property("java.version")));
+        information.put("java_vendor", safeText(mProbe.property("java.vendor")));
+        information.put("application_uptime_ms", Math.max(0L, mUptime.getAsLong()));
         return Map.copyOf(information);
     }
 
-    private static Hardware hardware(String osName, Probe probe)
+    private static String discoveryStatus(Discovery discovery, Map<String,Object> facts)
     {
-        String os = osName.toLowerCase(Locale.ROOT);
-        if(os.contains("mac") || os.contains("darwin"))
-        {
-            // These two keys return only a processor model and installed memory; sysctl -a includes private facts.
-            return parseHardwareLines(probe.command(List.of("/usr/sbin/sysctl", "-n",
-                "machdep.cpu.brand_string", "hw.memsize"), COMMAND_TIMEOUT_MILLISECONDS));
-        }
-        if(os.contains("windows"))
-        {
-            // Cold PowerShell/CIM startup can exceed two seconds. Discover each safe field independently so a
-            // missing processor or memory provider does not hide the other fact. Never export complete CIM objects.
-            return parseWindowsHardware(probe.command(List.of("powershell.exe", "-NoLogo", "-NoProfile",
-                "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); " +
-                    "$ProgressPreference='SilentlyContinue'; " +
-                    "try { 'CPU=' + (Get-CimInstance Win32_Processor -Property Name -ErrorAction Stop | " +
-                    "Select-Object -First 1).Name } catch {}; " +
-                    "try { 'RAM=' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0}', " +
-                    "(Get-CimInstance Win32_PhysicalMemory -Property Capacity -ErrorAction Stop | " +
-                    "Measure-Object -Property Capacity -Sum).Sum) } catch {}; exit 0"),
-                WINDOWS_COMMAND_TIMEOUT_MILLISECONDS));
-        }
-        if(os.contains("linux"))
-        {
-            // MemTotal excludes firmware/kernel reservations; do not present it as installed DIMM capacity.
-            return new Hardware(cpuFromLinux(probe.file(Path.of("/proc/cpuinfo"))), 0,
-                memoryFromLinux(probe.file(Path.of("/proc/meminfo"))));
-        }
-        return new Hardware(null, 0, 0);
+        if(!"completed".equals(discovery.status())) return discovery.status();
+        if(facts.values().stream().allMatch(UNAVAILABLE::equals)) return "unavailable";
+        return facts.values().stream().anyMatch(UNAVAILABLE::equals) ? "partial" : "available";
     }
 
-    static Hardware parseHardwareLines(String output)
-    {
-        if(output == null) return new Hardware(null, 0, 0);
-        String[] lines = output.strip().split("\\R");
-        return lines.length == 2 ? new Hardware(lines[0], parsePositiveLong(lines[1]), 0) :
-            new Hardware(null, 0, 0);
-    }
+    private static final List<String> HARDWARE_TEXT_FIELDS = List.of(
+        "cpu_model", "storage_device_model", "storage_device_type", "storage_filesystem");
+    private static final List<String> HARDWARE_MEMORY_FIELDS = List.of(
+        "installed_memory_bytes", "system_memory_bytes");
 
-    static Hardware parseWindowsHardware(String output)
+    static Map<String,Object> parseHardware(String output)
     {
-        String cpu = null;
-        long memory = 0;
+        Map<String,String> supplied = new LinkedHashMap<>();
         if(output != null)
         {
             for(String line: output.split("\\R"))
             {
-                if(line.startsWith("CPU=")) cpu = line.substring(4);
-                else if(line.startsWith("RAM=")) memory = parsePositiveLong(line.substring(4));
+                int separator = line.indexOf('=');
+                if(separator > 0) supplied.put(line.substring(0, separator), line.substring(separator + 1));
             }
         }
-        return new Hardware(cpu, memory, 0);
-    }
-
-    static String cpuFromLinux(String output)
-    {
-        if(output == null) return null;
-        for(String line: output.split("\\R"))
+        Map<String,Object> facts = new LinkedHashMap<>();
+        for(String key: HARDWARE_TEXT_FIELDS)
         {
-            int separator = line.indexOf(':');
-            if(separator > 0 && "model name".equalsIgnoreCase(line.substring(0, separator).strip()))
-            {
-                return line.substring(separator + 1).strip();
-            }
+            String value = supplied.get(key);
+            facts.put(key, key.equals("cpu_model") ? safeCpuModel(value) : safeText(value));
         }
-        return null;
-    }
-
-    static long memoryFromLinux(String output)
-    {
-        if(output == null) return 0;
-        for(String line: output.split("\\R"))
-        {
-            if(line.startsWith("MemTotal:"))
-            {
-                String[] parts = line.substring("MemTotal:".length()).strip().split("\\s+");
-                if(parts.length == 2 && "kB".equals(parts[1]))
-                {
-                    try
-                    {
-                        return Math.multiplyExact(parsePositiveLong(parts[0]), 1024L);
-                    }
-                    catch(ArithmeticException exception)
-                    {
-                        return 0;
-                    }
-                }
-            }
-        }
-        return 0;
+        String type = String.valueOf(facts.get("storage_device_type"));
+        if(!List.of("SSD", "HDD", "Removable", "Virtual", "Mixed").contains(type))
+            facts.put("storage_device_type", UNAVAILABLE);
+        for(String key: HARDWARE_MEMORY_FIELDS) facts.put(key, positive(parsePositiveLong(supplied.get(key))));
+        return Map.copyOf(facts);
     }
 
     static String safeText(String value)
@@ -208,7 +166,7 @@ public final class ComputerInformation
     {
         try
         {
-            return Math.max(0L, Long.parseLong(value.strip()));
+            return Math.max(0L, Long.parseLong(value == null ? "" : value.strip()));
         }
         catch(NumberFormatException exception)
         {
@@ -221,13 +179,13 @@ public final class ComputerInformation
         return value > 0 ? value : UNAVAILABLE;
     }
 
-    record Hardware(String cpuModel, long installedMemoryBytes, long systemMemoryBytes) {}
+    record Discovery(String output, String status) {}
+    private record CachedDiscovery(Path directory, Map<String,Object> facts, String status) {}
 
     interface Probe
     {
         String property(String name);
-        String command(List<String> arguments, long timeoutMilliseconds);
-        String file(Path path);
+        Discovery hardware(Path directory);
         int processors();
         long heapLimitBytes();
     }
@@ -243,49 +201,79 @@ public final class ComputerInformation
         @Override public int processors() { return Runtime.getRuntime().availableProcessors(); }
         @Override public long heapLimitBytes() { return Runtime.getRuntime().maxMemory(); }
 
-        @Override public String file(Path path)
+        @Override public Discovery hardware(Path directory)
         {
-            try(InputStream stream = Files.newInputStream(path))
-            {
-                byte[] bytes = stream.readNBytes(MAXIMUM_FILE_BYTES);
-                return new String(bytes, StandardCharsets.UTF_8);
-            }
-            catch(Exception exception) { return null; }
+            Path java = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java");
+            return command(List.of(java.toString(), "--enable-native-access=ALL-UNNAMED",
+                "-Dlogback.configurationFile=hardware-probe-logback.xml", "-cp", System.getProperty("java.class.path"),
+                HardwareInformationProbe.class.getName(), directory.toString()), COMMAND_TIMEOUT_MILLISECONDS);
         }
 
-        @Override public String command(List<String> arguments, long timeoutMilliseconds)
+        Discovery command(List<String> arguments, long timeoutMilliseconds)
         {
             Process process = null;
+            AtomicReference<byte[]> output = new AtomicReference<>();
+            Thread reader = null;
+            String status = "unavailable";
             try
             {
                 process = new ProcessBuilder(arguments).redirectError(ProcessBuilder.Redirect.DISCARD).start();
                 Process running = process;
-                AtomicReference<byte[]> output = new AtomicReference<>();
-                Thread reader = new Thread(() -> {
+                reader = new Thread(() -> {
                     try(InputStream stream = running.getInputStream())
                     {
-                        output.set(stream.readNBytes(MAXIMUM_COMMAND_BYTES + 1));
+                        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+                        byte[] chunk = new byte[1024];
+                        int count;
+                        while(captured.size() <= MAXIMUM_COMMAND_BYTES && (count = stream.read(chunk)) != -1)
+                        {
+                            captured.write(chunk, 0, count);
+                            output.set(captured.toByteArray());
+                        }
                     }
-                    catch(Exception exception) { /* Unavailable discovery leaves receiver work unaffected. */ }
+                    catch(Exception exception) { /* A failed probe cannot affect reception. */ }
                 }, "computer information output");
                 reader.setDaemon(true);
                 reader.start();
-                if(!process.waitFor(timeoutMilliseconds, TimeUnit.MILLISECONDS)) return null;
-                reader.join(250);
-                byte[] bytes = output.get();
-                return process.exitValue() == 0 && bytes != null && bytes.length <= MAXIMUM_COMMAND_BYTES ?
-                    new String(bytes, StandardCharsets.UTF_8) : null;
+                if(process.waitFor(timeoutMilliseconds, TimeUnit.MILLISECONDS))
+                    status = process.exitValue() == 0 ? "completed" : "unavailable";
+                else status = "timed_out";
             }
             catch(InterruptedException exception)
             {
                 Thread.currentThread().interrupt();
-                return null;
             }
-            catch(Exception exception) { return null; }
+            catch(Exception exception) { /* Report discovery as unavailable. */ }
             finally
             {
-                if(process != null && process.isAlive()) process.destroyForcibly();
+                if(process != null && process.isAlive())
+                {
+                    // OSHI may be waiting for a platform utility. Release this helper's descendants as well.
+                    List<ProcessHandle> descendants = process.descendants().toList();
+                    descendants.reversed().forEach(ProcessHandle::destroyForcibly);
+                    // Give the helper's process reaper a chance to collect children before terminating their parent.
+                    try
+                    {
+                        java.util.concurrent.CompletableFuture.allOf(descendants.stream()
+                            .map(ProcessHandle::onExit).toArray(java.util.concurrent.CompletableFuture[]::new))
+                            .get(250, TimeUnit.MILLISECONDS);
+                    }
+                    catch(InterruptedException exception) { Thread.currentThread().interrupt(); }
+                    catch(Exception ignored) { /* Termination has already been requested for every child. */ }
+                    process.destroyForcibly();
+                    try { process.waitFor(500, TimeUnit.MILLISECONDS); }
+                    catch(InterruptedException exception) { Thread.currentThread().interrupt(); }
+                }
+                if(reader != null)
+                {
+                    try { reader.join(500); }
+                    catch(InterruptedException exception) { Thread.currentThread().interrupt(); }
+                }
             }
+            byte[] bytes = output.get();
+            if(bytes != null && bytes.length > MAXIMUM_COMMAND_BYTES) return new Discovery(null, "unavailable");
+            return new Discovery(bytes == null ? null : new String(bytes, StandardCharsets.UTF_8), status);
         }
     }
 }

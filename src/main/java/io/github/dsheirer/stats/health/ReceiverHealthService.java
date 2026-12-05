@@ -266,7 +266,9 @@ public final class ReceiverHealthService implements AutoCloseable
         response.put("active", active);
         response.put("resolved", mIncidents.resolved());
         response.put("measurements", List.copyOf(measurements));
-        response.put("computer", ComputerInformation.current().snapshot());
+        response.put("computer", ComputerInformation.current().snapshot(
+            mUserPreferences == null ? io.github.dsheirer.database.SdrTrunkDatabasePath.getDatabasePath() :
+                io.github.dsheirer.database.SdrTrunkDatabasePath.getDatabasePath(mUserPreferences)));
         response.put("radioresolve_accepted_calls", mRadioResolveAcceptedCalls.getAsLong());
         mSnapshot = Map.copyOf(response);
         if(core != null) diagnostics.recordHealth(mSnapshot, core.finish(System.nanoTime()));

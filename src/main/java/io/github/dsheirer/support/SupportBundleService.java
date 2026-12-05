@@ -210,7 +210,7 @@ public final class SupportBundleService implements AutoCloseable
             job.path = path;
             try(OutputStream file = Files.newOutputStream(path); ZipOutputStream zip = new ZipOutputStream(file))
             {
-                Map<String,Object> computer = ComputerInformation.current().snapshot();
+                Map<String,Object> computer = ComputerInformation.current().refresh(mDatabasePath);
                 writeJson(zip, "report.json", report(job.request, computer));
                 update(job, State.GENERATING, 10, "Adding app and computer details…",
                     "Added issue details");

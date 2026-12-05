@@ -105,7 +105,9 @@ const health = { started_at_ms: now - 3600000, generated_at_ms: now,
     build_timestamp: '2026-10-01T11:00:00Z', operating_system: 'Synthetic OS', operating_system_version: '1.0',
     architecture: 'aarch64', cpu_model: 'Synthetic workstation', processors_available: 8,
     installed_memory_bytes: 17179869184, system_memory_bytes: 16106127360, jvm_memory_limit_bytes: 4294967296,
-    java_version: '25', java_vendor: 'OpenJDK', application_uptime_ms: 3600000 },
+    java_version: '25', java_vendor: 'OpenJDK', application_uptime_ms: 3600000,
+    storage_device_model: 'Example NVMe 1 TB', storage_device_type: 'SSD', storage_filesystem: 'APFS',
+    hardware_detection_status: 'available' },
   summary: { severity: 'healthy', active_count: 0, warning_count: 0, critical_count: 0 },
   active: [], resolved: [], measurements: [
     { id: 'host', title: 'Computer resources', rows: [
