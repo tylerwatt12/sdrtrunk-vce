@@ -20,12 +20,11 @@
 package io.github.dsheirer.module.decode.p25.phase2.message.mac.structure;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.bits.BinaryMessage;
+import io.github.dsheirer.edac.CRC16;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifiedRadioIdentifier;
-import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
-import io.github.dsheirer.module.decode.p25.reference.Direction;
-import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -80,18 +79,48 @@ public class AcknowledgeResponseFNEExtended extends MacStructureMultiFragment
         return sb.toString();
     }
 
-    /**
-     * The service type opcode associated with the acknowledgment
-     */
-    public Opcode getServiceType()
+    /** Original six-bit MCO, interpreted in the same inbound service namespace as the abbreviated form. */
+    public int getServiceTypeValue()
     {
-        return getAcknowledgedService();
+        return getInt(SERVICE_TYPE);
     }
 
-    /** The six-bit acknowledged service is a standard inbound service opcode, not a MAC opcode. */
-    public Opcode getAcknowledgedService()
+    public String getServiceType()
     {
-        return Opcode.fromValue(getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.STANDARD);
+        return AcknowledgeResponseFNEAbbreviated.describeService(getServiceTypeValue());
+    }
+
+    /** Service-field classification only; a received observation additionally requires hasValidCombinedCrc(). */
+    public boolean isEmergencyAlarmAcknowledgment()
+    {
+        return getServiceTypeValue() == 0x27;
+    }
+
+    /** TIA-102.BBAD-A §3.14, Figures 48–49: one 18-octet base and one 10-octet continuation, Data Length 24. */
+    @Override
+    public boolean isComplete()
+    {
+        if(getOffset() < 0 || getMessage().size() - getOffset() < 144 || getOpcodeNumber() != 0xE0 ||
+            getLength() != 18 || getDataLength() != 24 || !hasFragment(0) || hasFragment(1)) return false;
+        MultiFragmentContinuationMessage continuation = getFragment(0);
+        int offset = continuation.getOffset();
+        return offset >= 0 && continuation.getMessage().size() - offset >= 80 &&
+            continuation.getOpcodeNumber() == 0x10 && continuation.getLength() == 10;
+    }
+
+    /**
+     * §4.7: concatenate base octets 3–18 and continuation octets 3–10, including its final CRC-16.
+     * Exclude both opcode/length envelopes, PDU headers/trailers and any following packed structure.
+     */
+    public boolean hasValidCombinedCrc()
+    {
+        if(!isComplete()) return false;
+        BinaryMessage combined = new BinaryMessage(192);
+        combined.load(0, getMessage().getSubMessage(getOffset() + 16, getOffset() + 144));
+        MultiFragmentContinuationMessage continuation = getFragment(0);
+        combined.load(128, continuation.getMessage().getSubMessage(continuation.getOffset() + 16,
+            continuation.getOffset() + 80));
+        return CRC16.check(combined);
     }
 
     /**
@@ -99,7 +128,8 @@ public class AcknowledgeResponseFNEExtended extends MacStructureMultiFragment
      */
     public Identifier getTargetAddress()
     {
-        if(mTargetAddress == null && hasFragment(0))
+        if(!hasValidCombinedCrc()) return null;
+        if(mTargetAddress == null)
         {
             int address = getFragment(0).getInt(FRAGMENT_0_TARGET_ADDRESS);
             int wacn = getInt(TARGET_SUID_WACN);
@@ -117,7 +147,8 @@ public class AcknowledgeResponseFNEExtended extends MacStructureMultiFragment
      */
     public Identifier getSourceAddress()
     {
-        if(mSourceAddress == null && hasFragment(0))
+        if(!hasValidCombinedCrc()) return null;
+        if(mSourceAddress == null)
         {
             int address = getFragment(0).getInt(FRAGMENT_0_SOURCE_ADDRESS);
             int wacn = getInt(SOURCE_SUID_WACN);

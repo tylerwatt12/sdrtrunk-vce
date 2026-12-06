@@ -59,7 +59,6 @@ import io.github.dsheirer.module.decode.p25.P25SignalingEvent;
 import io.github.dsheirer.module.decode.p25.P25SignalingSemantics;
 import io.github.dsheirer.module.decode.p25.P25RadioPresence;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
-import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.P25IdentityResolver;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.telemetry.P25NetworkConfigurationSnapshot;
@@ -768,19 +767,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case PHASE1_60_ACKNOWLEDGE_RESPONSE_FNE_ABBREVIATED:
                 if(mac instanceof AcknowledgeResponseFNEAbbreviated ar)
                 {
-                    boolean emergency = ar.getAcknowledgedService() == Opcode.ISP_EMERGENCY_ALARM_REQUEST;
+                    boolean emergency = ar.isEmergencyAlarmAcknowledgment();
                     broadcast(message, mac, getCurrentChannel(), emergency ? DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED :
                         DecodeEventType.ACKNOWLEDGE, emergency ? "Emergency alarm request acknowledged by network" :
-                            ACKNOWLEDGE_LABEL + ar.getAcknowledgedService());
+                            ACKNOWLEDGE_LABEL + ar.getServiceType());
                 }
                 break;
             case PHASE1_E0_ACKNOWLEDGE_RESPONSE_FNE_EXTENDED:
-                if(mac instanceof AcknowledgeResponseFNEExtended ar)
+                if(mac instanceof AcknowledgeResponseFNEExtended ar && ar.hasValidCombinedCrc())
                 {
-                    boolean emergency = ar.getAcknowledgedService() == Opcode.ISP_EMERGENCY_ALARM_REQUEST;
+                    boolean emergency = ar.isEmergencyAlarmAcknowledgment();
                     broadcast(message, mac, getCurrentChannel(), emergency ? DecodeEventType.EMERGENCY_ALARM_ACKNOWLEDGED :
                         DecodeEventType.ACKNOWLEDGE, emergency ? "Emergency alarm request acknowledged by network" :
-                            ACKNOWLEDGE_LABEL + ar.getAcknowledgedService());
+                            ACKNOWLEDGE_LABEL + ar.getServiceType());
                 }
                 break;
             case MOTOROLA_A8_ACKNOWLEDGE_RESPONSE:

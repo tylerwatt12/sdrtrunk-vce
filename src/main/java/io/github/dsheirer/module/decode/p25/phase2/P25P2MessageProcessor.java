@@ -41,6 +41,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacPduType;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureMultiFragment;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AcknowledgeResponseFNEExtended;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MultiFragmentContinuationMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NetworkStatusBroadcastExplicit;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NetworkStatusBroadcastImplicit;
@@ -192,6 +193,7 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                             //Invalid or protected content is observable only as opaque diagnostic input.
                             if(!macMessage.isValid())
                             {
+                                clearExtendedAcknowledgment(macMessage.getTimeslot(), macMessage.getDataUnitID().isLCCH());
                                 if(!dispatch(macMessage)) return;
                                 continue;
                             }
@@ -246,7 +248,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                                         macMessage.setMacStructure(mMacStructureMultiFragment1);
 
                                         //Cleanup if we're now complete
-                                        if(mMacStructureMultiFragment1.isComplete())
+                                        if(mMacStructureMultiFragment1.isComplete() ||
+                                            mMacStructureMultiFragment1 instanceof AcknowledgeResponseFNEExtended)
                                         {
                                             mMacStructureMultiFragment1 = null;
                                             mMacMessageWithMultiFragment1 = null;
@@ -262,7 +265,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                                         macMessage.setMacStructure(mMacStructureMultiFragment2);
 
                                         //Cleanup if we're now complete
-                                        if(mMacStructureMultiFragment2.isComplete())
+                                        if(mMacStructureMultiFragment2.isComplete() ||
+                                            mMacStructureMultiFragment2 instanceof AcknowledgeResponseFNEExtended)
                                         {
                                             mMacStructureMultiFragment2 = null;
                                         }
@@ -280,7 +284,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                                         if(!dispatch(mMacMessageWithMultiFragment1)) return;
 
                                         //Cleanup if we're now complete
-                                        if(mMacStructureMultiFragment1.isComplete())
+                                        if(mMacStructureMultiFragment1.isComplete() ||
+                                            mMacStructureMultiFragment1 instanceof AcknowledgeResponseFNEExtended)
                                         {
                                             mMacStructureMultiFragment1 = null;
                                             mMacMessageWithMultiFragment1 = null;
@@ -393,10 +398,25 @@ public class P25P2MessageProcessor implements Listener<IMessage>
             }
             else if(message instanceof SyncLossMessage)
             {
+                clearExtendedAcknowledgment(P25P2Message.TIMESLOT_0, true);
                 resetMotorolaTalkerAlias(message.getTimeslot());
                 dispatch(message);
             }
         }
+    }
+
+    /** An unreadable unit or sync discontinuity cannot leave half of an ACK transaction eligible for a later tail. */
+    private void clearExtendedAcknowledgment(int timeslot, boolean lcch)
+    {
+        if((timeslot == P25P2Message.TIMESLOT_0 || timeslot == P25P2Message.TIMESLOT_1 || lcch) &&
+            mMacStructureMultiFragment1 instanceof AcknowledgeResponseFNEExtended)
+        {
+            mMacStructureMultiFragment1 = null;
+            mMacMessageWithMultiFragment1 = null;
+        }
+        if((timeslot == P25P2Message.TIMESLOT_0 || timeslot == P25P2Message.TIMESLOT_2 || lcch) &&
+            mMacStructureMultiFragment2 instanceof AcknowledgeResponseFNEExtended)
+            mMacStructureMultiFragment2 = null;
     }
 
     private void resetMotorolaTalkerAlias(int timeslot)

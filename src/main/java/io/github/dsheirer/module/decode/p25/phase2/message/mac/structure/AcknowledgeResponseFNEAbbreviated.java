@@ -24,9 +24,6 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifiedRadioIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
-import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
-import io.github.dsheirer.module.decode.p25.reference.Direction;
-import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -96,18 +93,65 @@ public class AcknowledgeResponseFNEAbbreviated extends MacStructure
         return getMessage().get(EXTENDED_ADDRESS + getOffset());
     }
 
-    /**
-     * The service type opcode associated with the acknowledgment
-     */
-    public Opcode getServiceType()
+    /** Original six-bit MCO. BBAD-A (November 2019), 4.16 uses the standard inbound service partition. */
+    public int getServiceTypeValue()
     {
-        return getAcknowledgedService();
+        return getInt(SERVICE_TYPE);
     }
 
-    /** The six-bit acknowledged service is a standard inbound service opcode, not a MAC opcode. */
-    public Opcode getAcknowledgedService()
+    /** Standard inbound Emergency Alarm Request MCO, BBAD-A 3.65/Figure 137. */
+    public boolean isEmergencyAlarmAcknowledgment()
     {
-        return Opcode.fromValue(getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.STANDARD);
+        return getServiceTypeValue() == 0x27;
+    }
+
+    public String getServiceType()
+    {
+        return describeService(getServiceTypeValue());
+    }
+
+    /**
+     * BBAD-A 3.5, 3.25 and 3.55-3.84 define these inbound MCOs. They are not FDMA ISP indexes or
+     * generic MAC opcode names: several values also identify different outbound messages.
+     * Table 4 and Figure 127 disagree on Telephone Interconnect Answer Response (0A versus 05);
+     * Figure 121 also assigns 05 to Unit to Unit Answer Response. Leave both values unnamed here.
+     */
+    static String describeService(int value)
+    {
+        return switch(value)
+        {
+            case 0x01 -> "GROUP VOICE SERVICE REQUEST";
+            case 0x04 -> "UNIT-TO-UNIT VOICE SERVICE REQUEST";
+            case 0x08 -> "TELEPHONE INTERCONNECT REQUEST - EXPLICIT DIALING";
+            case 0x09 -> "TELEPHONE INTERCONNECT REQUEST - IMPLICIT DIALING";
+            case 0x12 -> "SNDCP DATA CHANNEL REQUEST";
+            case 0x13 -> "SNDCP DATA PAGE RESPONSE";
+            case 0x14 -> "SNDCP RECONNECT REQUEST";
+            case 0x18 -> "STATUS UPDATE REQUEST";
+            case 0x19 -> "STATUS QUERY RESPONSE";
+            case 0x1A -> "STATUS QUERY REQUEST";
+            case 0x1C -> "MESSAGE UPDATE REQUEST";
+            case 0x1D -> "RADIO UNIT MONITOR REQUEST";
+            case 0x1E -> "RADIO UNIT MONITOR ENHANCED REQUEST";
+            case 0x1F -> "CALL ALERT REQUEST";
+            case 0x20 -> "ACKNOWLEDGE RESPONSE UNIT";
+            case 0x23 -> "CANCEL SERVICE REQUEST";
+            case 0x24 -> "EXTENDED FUNCTION RESPONSE";
+            case 0x27 -> "EMERGENCY ALARM REQUEST";
+            case 0x28 -> "GROUP AFFILIATION REQUEST";
+            case 0x2A -> "GROUP AFFILIATION QUERY RESPONSE";
+            case 0x2C -> "UNIT REGISTRATION REQUEST";
+            case 0x2D -> "LOCATION REGISTRATION REQUEST";
+            case 0x2F -> "UNIT DEREGISTRATION REQUEST";
+            case 0x32 -> "IDENTIFIER UPDATE REQUEST";
+            case 0x36 -> "ROAMING ADDRESS REQUEST";
+            case 0x37 -> "ROAMING ADDRESS RESPONSE";
+            case 0x38 -> "AUTHENTICATION RESPONSE";
+            case 0x39 -> "AUTHENTICATION RESPONSE MUTUAL";
+            case 0x3A -> "AUTHENTICATION FNE RESULT";
+            case 0x3B -> "AUTHENTICATION SU DEMAND";
+            default -> String.format(java.util.Locale.ROOT, "UNKNOWN INBOUND SERVICE 0x%02X", value);
+        };
     }
 
     /**
