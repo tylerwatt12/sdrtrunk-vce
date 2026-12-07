@@ -380,9 +380,15 @@ public class P25P1DemodulatorC4FM
         mSamplePointAdjustmentIncrement = samplesPerSymbol / 100.0;
         mOptimizeFineIncrement = samplesPerSymbol / 200f;
         mLaggingSyncOffset = samplesPerSymbol / 2;
-        int bufferLength = BUFFER_WORKSPACE_LENGTH + (int)(Math.ceil((DIBIT_LENGTH_SYNC + DIBIT_LENGTH_NID + 2) * samplesPerSymbol));
-        mBuffer = new float[bufferLength];
-        mBufferReloadThreshold = mBuffer.length - (int)Math.ceil(samplesPerSymbol * (DIBIT_LENGTH_NID + 1));
+        //Keep both sides of the timing search available, including the lagging detector and the search's final
+        //step beyond its nominal limit. Two symbol periods cover that search; two samples cover the fractional
+        //sample point and interpolation's next-sample read. Reserve the margin independently at each end so that
+        //adding NID lookahead does not take samples away from the preceding sync waveform.
+        int timingMargin = (int)Math.ceil(2 * samplesPerSymbol) + 2;
+        int lookBehind = (int)Math.ceil(DIBIT_LENGTH_SYNC * samplesPerSymbol) + timingMargin;
+        int lookAhead = (int)Math.ceil(DIBIT_LENGTH_NID * samplesPerSymbol) + timingMargin;
+        mBuffer = new float[BUFFER_WORKSPACE_LENGTH + lookBehind + lookAhead];
+        mBufferReloadThreshold = mBuffer.length - lookAhead;
         mBufferPointer = mBufferReloadThreshold;
     }
 
