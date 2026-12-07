@@ -23,6 +23,7 @@ import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.isch.IISCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.isch.ISCHDecoder;
 import io.github.dsheirer.module.decode.p25.phase2.message.isch.SISCH;
@@ -140,6 +141,26 @@ public class SuperFrameFragment implements IMessage
         }
 
         return mIISCH2;
+    }
+
+    /**
+     * Position within the ultraframe from this fragment's I-ISCH. Conflicting or missing headers leave it unknown.
+     */
+    public SuperframeSequence getSuperframeSequence()
+    {
+        IISCH first = getIISCH1();
+        IISCH second = getIISCH2();
+
+        if(first.isValid() && second.isValid() &&
+            (first.getIschSequence() != second.getIschSequence() ||
+                first.getSuperframeSequence() != second.getSuperframeSequence()))
+        {
+            return SuperframeSequence.UNKNOWN;
+        }
+
+        IISCH header = first.isValid() ? first : second;
+        return header.isValid() && header.getIschSequence().isFinalFragment() ?
+            header.getSuperframeSequence() : SuperframeSequence.UNKNOWN;
     }
 
     /**

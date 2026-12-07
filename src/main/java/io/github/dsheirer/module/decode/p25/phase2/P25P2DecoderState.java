@@ -1257,6 +1257,13 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processChannelUser(MacMessage message, MacStructure mac)
     {
+        List<Identifier> identifiers = mac.getIdentifiers();
+        if(message.isInboundVoiceUserValidation())
+        {
+            identifiers = identifiers.stream()
+                .filter(id -> id.getRole() != Role.FROM || id.getForm() != Form.RADIO).toList();
+        }
+
         P25TrafficChannelManager.TrafficCallSelection locationUser = null;
         if(mac instanceof MotorolaPttLocation location)
         {
@@ -1264,10 +1271,10 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             //decoder's current source after the manager has already selected a newer call on the slot.
             locationUser = mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(), getTimeslot(),
                 getCurrentChannel(), location.getServiceOptions(), mac.getOpcode(),
-                getIdentifierCollectionForUsers(mac.getIdentifiers(), message.getTimestamp()), message.getTimestamp(), null);
+                getIdentifierCollectionForUsers(identifiers, message.getTimestamp()), message.getTimestamp(), null);
             if(locationUser == null) return;
         }
-        for(Identifier identifier : mac.getIdentifiers())
+        for(Identifier identifier : identifiers)
         {
             //Add to the identifier collection after filtering through the patch group manager
             getIdentifierCollection().update(mPatchGroupManager.update(identifier, message.getTimestamp()));
@@ -1289,7 +1296,7 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 var selected = locationUser != null ? locationUser :
                     mTrafficChannelManager.processP2TrafficCurrentUser(getCurrentFrequency(),
                         getTimeslot(), getCurrentChannel(), sop.getServiceOptions(), mac.getOpcode(),
-                        getIdentifierCollectionForUsers(mac.getIdentifiers(), message.getTimestamp()),
+                        getIdentifierCollectionForUsers(identifiers, message.getTimestamp()),
                         message.getTimestamp(), null);
 
                 if(selected != null)

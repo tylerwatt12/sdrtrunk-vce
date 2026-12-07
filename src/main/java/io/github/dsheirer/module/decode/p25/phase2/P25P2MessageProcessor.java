@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.p25.phase1.P25P1NACPreloadDataContent;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.ScrambleParameters;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequenceProcessor;
 import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
@@ -182,9 +183,13 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                     else if(timeslot instanceof AbstractSignalingTimeslot)
                     {
                         AbstractSignalingTimeslot ast = (AbstractSignalingTimeslot)timeslot;
+                        SuperframeSequence sequence = timeslot.getDataUnitID().isSACCH() ?
+                            sff.getSuperframeSequence() : SuperframeSequence.UNKNOWN;
 
                         for(MacMessage macMessage: ast.getMacMessages())
                         {
+                            macMessage.setSuperframeSequence(sequence);
+
                             if(!macMessage.isValid() || macMessage.getMacPduType() == MacPduType.MAC_1_PTT)
                             {
                                 resetMotorolaTalkerAlias(macMessage.getTimeslot());
@@ -198,7 +203,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
                                 continue;
                             }
 
-                            if(macMessage.isValid() && macMessage.getMacStructure().getOpcode().isVoiceChannelUser() &&
+                            if(macMessage.getMacStructure().getOpcode().isVoiceChannelUser() &&
+                                !macMessage.isInboundVoiceUserValidation() &&
                                 (macMessage.getMacStructure().getOpcode() != MacOpcode.MOTOROLA_A1_PTT_LOCATION ||
                                     macMessage.getDataUnitID().isSACCH() &&
                                         macMessage.getMacPduType() == MacPduType.MAC_4_ACTIVE &&

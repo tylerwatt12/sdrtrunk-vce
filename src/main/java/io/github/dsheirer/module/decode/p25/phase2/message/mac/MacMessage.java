@@ -24,6 +24,7 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.APCO25Nac;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.Voice4VOffset;
 import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructure;
@@ -40,6 +41,7 @@ public class MacMessage extends P25P2Message
     private DataUnitID mDataUnitID;
     private MacStructure mMacStructure;
     private Identifier mNAC;
+    private SuperframeSequence mSuperframeSequence = SuperframeSequence.UNKNOWN;
 
     /**
      * Constructs the message
@@ -55,6 +57,33 @@ public class MacMessage extends P25P2Message
         super(message, 0, timeslot, timestamp);
         mDataUnitID = dataUnitID;
         mMacStructure = macStructure;
+    }
+
+    /** Records the I-ISCH position of the physical fragment carrying this SACCH. */
+    public void setSuperframeSequence(SuperframeSequence sequence)
+    {
+        mSuperframeSequence = sequence;
+    }
+
+    /**
+     * TIA-102.BBAC-A section 3.4: the fourth outbound SACCH VCU source validates the inbound talker.
+     * It can differ from the source whose audio is sent on this voice channel.
+     */
+    public boolean isInboundVoiceUserValidation()
+    {
+        if(mSuperframeSequence != SuperframeSequence.SUPERFRAME_4 || !mDataUnitID.isSACCH() ||
+            getMacPduType() != MacPduType.MAC_4_ACTIVE)
+        {
+            return false;
+        }
+
+        return switch(mMacStructure.getOpcode())
+        {
+            case TDMA_01_GROUP_VOICE_CHANNEL_USER_ABBREVIATED, TDMA_21_GROUP_VOICE_CHANNEL_USER_EXTENDED,
+                TDMA_02_UNIT_TO_UNIT_VOICE_CHANNEL_USER_ABBREVIATED,
+                TDMA_22_UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED -> true;
+            default -> false;
+        };
     }
 
     /**

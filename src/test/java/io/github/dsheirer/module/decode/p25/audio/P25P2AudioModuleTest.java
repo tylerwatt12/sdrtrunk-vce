@@ -63,6 +63,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.P25FrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.EndPushToTalk;
@@ -564,6 +565,35 @@ class P25P2AudioModuleTest
     }
 
     @Test
+    void fourthSacchValidationKeepsTheOutboundCallerUntilAGenuineVoiceUserChange()
+    {
+        for(int timeslot: List.of(1, 2))
+        {
+            try(LateSourceCall call = new LateSourceCall(timeslot, false, 1_000L))
+            {
+                call.startPushToTalk(1_100L, 700_001);
+                call.voice(1_160L);
+                call.sacchVoiceUser(1_220L, 700_002, SuperframeSequence.SUPERFRAME_4);
+                call.voice(1_280L);
+                call.sacchVoiceUser(1_340L, 700_001, SuperframeSequence.SUPERFRAME_1);
+                call.voice(1_400L);
+                assertTrue(call.completedCalls().isEmpty());
+
+                call.sacchVoiceUser(1_460L, 700_002, SuperframeSequence.SUPERFRAME_2);
+                call.voice(1_520L);
+                call.endPushToTalk(1_600L, 700_002, LateSourceCall.TALKGROUP);
+
+                var completed = call.completedCalls();
+                assertEquals(List.of("700001", "700002"), completed.stream()
+                    .map(result -> result.snapshot().recordingMetadata().sourceValue()).toList());
+                assertEquals(List.of(6, 2), completed.stream().map(result -> result.audioBuffers().size()).toList());
+                assertNotEquals(completed.get(0).snapshot().activityCallToken(),
+                    completed.get(1).snapshot().activityCallToken());
+            }
+        }
+    }
+
+    @Test
     void zeroSourceCurrentUserCannotCreditThePreviousCallerToANewTalkgroup()
     {
         for(int timeslot: List.of(1, 2))
@@ -1035,6 +1065,18 @@ class P25P2AudioModuleTest
             bits.setInt(source, IntField.length24(40));
             send(new MacMessage(timeslot, DataUnitID.UNSCRAMBLED_FACCH, bits, timestamp,
                 new GroupVoiceChannelUserAbbreviated(bits, 8)));
+        }
+
+        private void sacchVoiceUser(long timestamp, int source, SuperframeSequence sequence)
+        {
+            CorrectedBinaryMessage bits = messageBits(4);
+            bits.setInt(1, IntField.length8(8));
+            bits.setInt(TALKGROUP, IntField.length16(24));
+            bits.setInt(source, IntField.length24(40));
+            MacMessage message = new MacMessage(timeslot, DataUnitID.UNSCRAMBLED_SACCH, bits, timestamp,
+                new GroupVoiceChannelUserAbbreviated(bits, 8));
+            message.setSuperframeSequence(sequence);
+            send(message);
         }
 
         private void clearEss(long timestamp)
