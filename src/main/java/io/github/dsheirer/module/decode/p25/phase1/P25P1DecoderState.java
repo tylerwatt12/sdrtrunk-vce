@@ -2685,11 +2685,10 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 broadcastEvent(lcw.getIdentifiers(), timestamp, DecodeEventType.PAGE, "Unit-to-Unit Answer Request");
                 break;
             case L3HARRIS_RETURN_TO_CONTROL_CHANNEL:
-                if(lcw instanceof LCHarrisReturnToControlChannel control && lcw.isValid() && !lcw.isEncrypted())
+                if(lcw instanceof LCHarrisReturnToControlChannel && lcw.isValid() && !lcw.isEncrypted())
                 {
                     broadcastEvent(lcw.getIdentifiers(), timestamp, DecodeEventType.RESPONSE,
-                        "L3Harris working-channel control: data user or conditional release (context dependent); opaque " +
-                            control.getUnknown());
+                        "L3Harris working-channel control (opcode 10)");
                 }
                 break;
             case MOTOROLA_EMERGENCY_ALARM_ACTIVATION:

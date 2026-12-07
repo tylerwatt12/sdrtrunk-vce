@@ -40,7 +40,7 @@ class HarrisVendorSignalingTest
             instanceof LCHarrisGroupVoiceChannelUpdate);
     }
 
-    @Test void workingControlPublishesBothSlotsWithoutEndingCall()
+    @Test void workingControlVoiceFramePublishesBothAddressesWithConciseDetails()
     {
         var channel=new Channel("Harris passive traffic",Channel.ChannelType.TRAFFIC);
         channel.setDecodeConfiguration(new DecodeConfigP25Phase1());
@@ -53,8 +53,10 @@ class HarrisVendorSignalingTest
         assertEquals(1,events.size());assertEquals(DecodeEventType.RESPONSE,events.getFirst().getEventType());
         assertEquals(0xFFFFFC,events.getFirst().getIdentifierCollection().getFromIdentifier().getValue());
         assertEquals(0x102030,events.getFirst().getIdentifierCollection().getToIdentifier().getValue());
-        assertTrue(events.getFirst().getDetails().contains("context dependent"));
-        assertTrue(events.getFirst().getDetails().contains("5A"));assertTrue(states.stream().noneMatch(e -> e.getEvent() == io.github.dsheirer.channel.state.DecoderStateEvent.Event.END));
+        assertEquals("L3Harris working-channel control (opcode 10)",events.getFirst().getDetails());
+        assertTrue(word.toString().contains("CONTEXT DEPENDENT"));
+        assertTrue(word.toString().contains("UNK:5A"));
+        assertTrue(states.stream().noneMatch(e -> e.getEvent() == io.github.dsheirer.channel.state.DecoderStateEvent.Event.END));
         word.getMessage().set(0);state.receive(P25P1HarrisGpsLifecycleTest.ldu(word,1100,0x293));assertEquals(1,events.size());
         state.dispose();manager.dispose();
     }
