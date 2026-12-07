@@ -75,6 +75,46 @@ async function installIdentities(page, theme, { sourceMode = 'both', radios = [h
   return fixture;
 }
 
+test('Radio Info shows empty affiliations and preserves talkgroup links', async ({ page }, testInfo) => {
+  let affiliation;
+  const fixture = await installSiteStyleApplication(page, 'light', undefined, {
+    decorateResponse: (data, pathname) => pathname ===
+      `/api/v1/radio-systems/${systemKey}/radios/${radioKey}` ? { ...data, ...affiliation } : data
+  });
+  const section = page.locator('.ui-section').filter({
+    has: page.locator('.ui-section-title:text-is("Current Affiliation")')
+  });
+  const talkgroupId = section.locator('.ui-fact').filter({ has: page.locator('dt:text-is("Talkgroup ID")') }).locator('dd');
+  for (const id of [null, undefined]) {
+    affiliation = { affiliated_talkgroup_id: id, affiliated_talkgroup_identity_key: null,
+      affiliated_talkgroup_entity_ref: null, affiliated_talkgroup_alias_name: null,
+      affiliation_confirmed_at_ms: null, currently_affiliated: false };
+    await page.goto(`/app.html?view=radio&${scope}&identity_key=${radioKey}&tab=info`);
+    await expect(talkgroupId).toHaveText('—');
+    await expect(section.getByRole('link')).toHaveCount(0);
+  }
+  await page.screenshot({ path: testInfo.outputPath('no-affiliation.png'), fullPage: true });
+  for (const alias of ['Fire Dispatch', null]) {
+    affiliation = { affiliated_talkgroup_alias_name: alias };
+    await page.goto(`/app.html?view=radio&${scope}&identity_key=${radioKey}&tab=info`);
+    const link = talkgroupId.getByRole('link', { name: '1201', exact: true });
+    const target = new URL(await link.getAttribute('href'), page.url());
+    expect(target.searchParams.get('view')).toBe('group-identity');
+    expect(target.searchParams.get('radio_system_key')).toBe(systemKey);
+    expect(target.searchParams.get('identity_key')).toBe(groupKey);
+    if (alias) {
+      await expect(section.getByRole('link', { name: alias, exact: true }))
+        .toHaveAttribute('href', await link.getAttribute('href'));
+      await page.screenshot({ path: testInfo.outputPath('valid-affiliation.png'), fullPage: true });
+    }
+    await link.click();
+    await expect(page).toHaveURL(target.href);
+    await expect(page.locator('.ui-page-header')).toContainText('Fire Dispatch');
+  }
+  expect(fixture.pageErrors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
 for (const presentation of [{"name":"light-desktop","theme":"light","viewport":{"width":1280,"height":900}}, {"name":"light-mobile","theme":"light","viewport":{"width":390,"height":844}}]) {
   test(`home radio labels and authoritative navigation ${presentation.name}`, async ({ page }) => {
     await page.setViewportSize(presentation.viewport);

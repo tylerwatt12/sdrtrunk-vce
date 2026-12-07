@@ -23296,7 +23296,8 @@ async function renderRadio() {
       systemCallCounts('Calls involving this radio', radio)];
     if (radioSystemCapability(radio, 'current_affiliations')) {
       blocks.push(section('Current Affiliation', keyValues([
-        ['Talkgroup ID', groupIdentityLink(radio, radio.affiliated_talkgroup_id, undefined,
+        ['Talkgroup ID', radio.affiliated_talkgroup_id == null ? '—' :
+          groupIdentityLink(radio, radio.affiliated_talkgroup_id, undefined,
           radio.affiliated_talkgroup_entity_ref, 'affiliated_talkgroup')],
         ['Talkgroup Alias', groupIdentityAliasLink(radio, radio.affiliated_talkgroup_id,
           'affiliated_talkgroup_alias_', radio.affiliated_talkgroup_entity_ref ?? null)],
