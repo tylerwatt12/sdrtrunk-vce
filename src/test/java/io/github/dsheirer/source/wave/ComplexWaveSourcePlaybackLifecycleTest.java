@@ -37,6 +37,22 @@ class ComplexWaveSourcePlaybackLifecycleTest
     @TempDir Path mTemporaryDirectory;
 
     @Test
+    void replayPeriodPreservesFractionalMillisecondsAtRecordingSampleRates() throws Exception
+    {
+        int[] rates = {2_500_000, 2_400_000, 50_000};
+        long[] expectedNanoseconds = {26_214_400, 27_306_667, 1_310_720_000};
+        for(int i = 0; i < rates.length; i++)
+        {
+            try(ComplexWaveSource source = new ComplexWaveSource(wave(rates[i]).toFile(), true))
+            {
+                source.open();
+                assertEquals(expectedNanoseconds[i], source.getReplayIntervalNanoseconds(),
+                    "A fractional millisecond must not be discarded on every playback tick");
+            }
+        }
+    }
+
+    @Test
     void anEofReadFinishingAfterStopCannotRescheduleAnOrphanReplay() throws Exception
     {
         PausedEofSource source = new PausedEofSource(wave());
@@ -280,10 +296,15 @@ class ComplexWaveSourcePlaybackLifecycleTest
 
     private Path wave() throws IOException
     {
+        return wave(2_400_000);
+    }
+
+    private Path wave(int sampleRate) throws IOException
+    {
         ByteBuffer bytes = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN);
         bytes.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(40)
             .put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16)
-            .putShort((short)1).putShort((short)2).putInt(2_400_000).putInt(9_600_000)
+            .putShort((short)1).putShort((short)2).putInt(sampleRate).putInt(sampleRate * 4)
             .putShort((short)4).putShort((short)16)
             .put("data".getBytes(StandardCharsets.US_ASCII)).putInt(4).putInt(0);
         Path wave = mTemporaryDirectory.resolve("paused-eof.wav");

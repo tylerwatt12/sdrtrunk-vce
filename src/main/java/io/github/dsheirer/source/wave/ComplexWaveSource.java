@@ -183,16 +183,20 @@ public class ComplexWaveSource extends Source implements AutoCloseable
                     mPendingReplayGeneration = 0;
                     if(mAutoReplay && mReplayGeneration.get() == generation && mInputStream != null)
                     {
-                        double buffersPerSecond = getSampleRate() / mBufferSampleCount;
-                        long intervalMilliseconds = (long)(1000.0 / buffersPerSecond);
                         Runnable r = new ReplayController(mBufferSampleCount, generation);
-                        mReplayController = ThreadPool.SCHEDULED.scheduleAtFixedRate(r, 0, intervalMilliseconds,
-                            TimeUnit.MILLISECONDS);
+                        mReplayController = ThreadPool.SCHEDULED.scheduleAtFixedRate(r, 0, getReplayIntervalNanoseconds(),
+                            TimeUnit.NANOSECONDS);
                     }
                 }
             }
             finally { mPlaybackLifecycleLock.unlock(); }
         }
+    }
+
+    /** Preserve the fractional milliseconds in a buffer's sample duration instead of rounding every tick down. */
+    long getReplayIntervalNanoseconds()
+    {
+        return Math.round(TimeUnit.SECONDS.toNanos(1) * (double)mBufferSampleCount / getSampleRate());
     }
 
     @Override
