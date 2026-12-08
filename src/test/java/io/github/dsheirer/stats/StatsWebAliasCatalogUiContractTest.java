@@ -285,7 +285,7 @@ class StatsWebAliasCatalogUiContractTest
         assertTrue(selectedIds.contains("ids.length > maximum"));
         assertTrue(selectedIds.contains("Select no more than ${maximum} aliases"));
         assertFalse(source.contains("slice(0, 500)"));
-        for(String operation: new String[]{"group_operation", "recordable",
+        for(String operation: new String[]{"group_operation", "recordable", "record_mbe", "transcribe_recordings",
             "stream_operation", "broadcast_configuration_ids", "alias_list_id", "icon_name", "delete",
             "/api/v1/admin/scan-lists/", "alias_ids"})
         {
@@ -299,7 +299,8 @@ class StatsWebAliasCatalogUiContractTest
         assertTrue(binary.contains("['add', '+', positiveDescription]"));
         assertTrue(binary.contains("['remove', '−', negativeDescription]"));
         assertTrue(bulk.contains("aliasBulkBinaryOperation('Membership change', 'Add selected aliases'"));
-        assertTrue(bulk.contains("aliasBulkBinaryOperation('Recording change', 'Enable recording', 'Disable recording')"));
+        assertTrue(bulk.contains("['record', 'record-mbe', 'transcribe'].includes(kind)"));
+        assertTrue(bulk.contains("aliasBulkBinaryOperation(label, 'Enable', 'Disable')"));
         assertTrue(bulk.contains("aliasBulkBinaryOperation('Group change', 'Assign group', 'Clear group')"));
         assertFalse(bulk.contains("aliasSelect('membershipOperation'"));
         assertFalse(bulk.contains("aliasSelect('recordOperation'"));

@@ -122,7 +122,7 @@ class StatsWebTrunkedChannelUiContractTest
         assertTrue(patchPresentation.contains("label: 'Local Radios'"));
         assertTrue(patchPresentation.contains("patchMembersByLocalGroup(data.talkgroups)"));
         assertTrue(patchPresentation.contains("patchMembersByLocalGroup(data.radios)"));
-        assertTrue(patchPresentation.contains("groupIdentityValue(row, { id: row.local_patch_group_id, alias: row.patch_alias_name })"));
+        assertTrue(patchPresentation.contains("groupIdentityValue(row, { id: row.local_patch_group_id, alias: row.patch_alias_name, color: row.patch_alias_color })"));
         assertTrue(patchPresentation.contains("groupIdentityValue(member, { id: member.local_talkgroup_id })"));
         assertTrue(patchPresentation.contains("radioIdentityValue(member, { id: member.local_radio_id })"));
         assertFalse(patchPresentation.contains("id: 'patch-name'"));
