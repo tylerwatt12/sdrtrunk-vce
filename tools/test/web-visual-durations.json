@@ -2,8 +2,8 @@
   "version": 1,
   "shards": 4,
   "workers": 2,
-  "caseCount": 1942,
-  "inventorySha256": "7e814e341e5377278c9b84e7f444e4213a22cc6f885d6a8481db7984d44ed4f8",
+  "caseCount": 1948,
+  "inventorySha256": "31b063d4bceb884997da19cd6a40ad517c7a23841233aa5fc26027a3578b0deb",
   "files": {
     "access-landing.spec.js": {
       "durationMs": 12822,
@@ -54,6 +54,11 @@
       "durationMs": 1979,
       "caseCount": 2,
       "source": "measured"
+    },
+    "alias-colors-ui.spec.js": {
+      "durationMs": 22980,
+      "caseCount": 12,
+      "source": "estimated"
     },
     "alias-colors.spec.js": {
       "durationMs": 34470,
@@ -454,6 +459,11 @@
       "durationMs": 8701,
       "caseCount": 11,
       "source": "measured"
+    },
+    "notifications.spec.js": {
+      "durationMs": 17235,
+      "caseCount": 9,
+      "source": "estimated"
     },
     "operational-preferences.spec.js": {
       "durationMs": 5802,
