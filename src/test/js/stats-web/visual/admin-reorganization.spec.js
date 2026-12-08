@@ -492,10 +492,10 @@ test('alert management requires an administrator with settings access', async ({
   }
 });
 
-test('listener Topics follows the saved push setting while delivery is unavailable', async ({ page }) => {
+test('listener Topics remains available while notification delivery is disabled', async ({ page }) => {
   for (const tier of ['admin', 'user']) {
     await openAdmin(page, 'audio-quality', [], { tier, pushEnabled: false, pushReady: false });
-    await expect(page.locator('.primary-nav a[data-view="topics"]')).toHaveAttribute('hidden', '');
+    await expect(page.locator('.primary-nav a[data-view="topics"]')).not.toHaveAttribute('hidden', '');
     await openAdmin(page, 'audio-quality', [], { tier, pushEnabled: true, pushReady: false });
     await expect(page.locator('.primary-nav a[data-view="topics"]')).not.toHaveAttribute('hidden', '');
   }

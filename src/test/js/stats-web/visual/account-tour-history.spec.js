@@ -6,6 +6,7 @@ const path = require('node:path');
 const { installSiteStyleApplication } = require('./fixtures/site-style-app.cjs');
 
 const guide = page => page.locator('.ui-setup-guide');
+const adminGuideVersion = 4;
 const key = (account, scope, id, version) =>
   `sdrtrunk-vce-guide:v1:${encodeURIComponent(account)}:${encodeURIComponent(scope)}:${id}:${version}`;
 const defaultIdentity = () => ({ account: 'fixture-admin', scope: 'account-1-100' });
@@ -76,7 +77,7 @@ test('saved account history keeps tours closed in another browser and after clea
   await guide(page).getByRole('button', { name: 'Receiver status', exact: true }).click();
   await expect(guide(page)).toHaveAttribute('data-guide-step', 'health-purpose');
   await guide(page).getByRole('button', { name: 'Finish', exact: true }).click();
-  await expect.poll(() => server.record(owner).admin).toBe(3);
+  await expect.poll(() => server.record(owner).admin).toBe(adminGuideVersion);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.locator('#content')).toHaveAttribute('aria-busy', 'false');
@@ -94,7 +95,7 @@ test('saved account history keeps tours closed in another browser and after clea
     expectClean(freshFixture);
   } finally { await freshContext.close(); }
   expect(server.requests.filter(request => request.method === 'PUT').map(request => request.body.dismissed))
-    .toEqual([{ welcome: 1 }, { admin: 3 }]);
+    .toEqual([{ welcome: 1 }, { admin: adminGuideVersion }]);
   expectClean(fixture);
 });
 
@@ -117,7 +118,7 @@ test('legacy browser dismissals migrate only their known versions for the exact 
   expect(await page.evaluate(names => Object.fromEntries(names.map(name => [name, localStorage.getItem(name)])), Object.keys(legacy)))
     .toEqual(legacy);
   await page.keyboard.press('Escape');
-  await expect.poll(() => server.record(owner).admin).toBe(3);
+  await expect.poll(() => server.record(owner).admin).toBe(adminGuideVersion);
   expectClean(fixture);
 });
 
@@ -136,7 +137,7 @@ test('failed history reads suppress automatic tours and keep manual Help and Ret
   expect(server.requests.filter(request => request.method === 'PUT')).toEqual([]);
   server.failReads = false;
   await page.locator('#guide-history-status').getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect.poll(() => server.record(owner)).toEqual({ welcome: 1, admin: 3 });
+  await expect.poll(() => server.record(owner)).toEqual({ welcome: 1, admin: adminGuideVersion });
   await expect(page.locator('#guide-history-status')).toHaveCount(0);
   await expect(guide(page)).toHaveCount(0);
   expectClean(fixture);
@@ -159,7 +160,7 @@ test('a failed dismissal save survives reload and retries without reopening the 
   await expect(guide(page)).toHaveCount(0);
   server.failWrites = false;
   await page.locator('#guide-history-status').getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect.poll(() => server.record(owner).admin).toBe(3);
+  await expect.poll(() => server.record(owner).admin).toBe(adminGuideVersion);
   await expect(page.locator('#guide-history-status')).toHaveCount(0);
   await expect(guide(page)).toHaveCount(0);
   expectClean(fixture);
@@ -201,7 +202,7 @@ test('manual dismissal during the initial account read is merged after that read
     await page.keyboard.press('Escape');
     expect(server.requests.filter(request => request.method === 'PUT')).toEqual([]);
   } finally { release(); }
-  await expect.poll(() => server.record(owner)).toEqual({ welcome: 1, admin: 3 });
+  await expect.poll(() => server.record(owner)).toEqual({ welcome: 1, admin: adminGuideVersion });
   await expect(guide(page)).toHaveCount(0);
   expectClean(fixture);
 });
